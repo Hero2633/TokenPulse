@@ -19,6 +19,8 @@ import type { AppConfig, DashboardStats, NavPage, RangeKey } from './types/api';
 
 const emptyStats: DashboardStats = {
   rangeKey: 'all',
+  selectedAgent: '',
+  allRequestsCount: 0,
   watchActive: true,
   uptimeSeconds: 0,
   totalRequests: 0,
@@ -66,9 +68,10 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [rangeKey, setRangeKey] = useState<RangeKey>('all');
+  const [selectedAgent, setSelectedAgent] = useState<string>('');
   const [stats, setStats] = useState<DashboardStats>(emptyStats);
   const [config, setConfig] = useState<AppConfig | null>(null);
-  const [appVersion, setAppVersion] = useState<string>('v0.2.0');
+  const [appVersion, setAppVersion] = useState<string>('v0.2.1');
   const [darkMode, setDarkMode] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -90,13 +93,13 @@ export function App() {
 
   useEffect(() => {
     let alive = true;
-    void getDashboardStats(rangeKey).then((s) => {
+    void getDashboardStats(rangeKey, selectedAgent).then((s) => {
       if (alive) setStats(s);
     });
     return () => {
       alive = false;
     };
-  }, [rangeKey, refreshTick]);
+  }, [rangeKey, selectedAgent, refreshTick]);
 
   useEffect(() => {
     return onDataUpdated(() => {
@@ -150,7 +153,7 @@ export function App() {
         onSelectPage={setActivePage}
         collapsed={sidebarCollapsed}
         onToggleCollapse={handleToggleCollapse}
-        totalRequests={stats.totalRequests}
+        totalRequests={stats.allRequestsCount || stats.totalRequests}
         watchActive={stats.watchActive}
         appVersion={appVersion}
       />
@@ -167,6 +170,8 @@ export function App() {
               stats={stats}
               rangeKey={rangeKey}
               onRangeChange={setRangeKey}
+              selectedAgent={selectedAgent}
+              onSelectAgent={setSelectedAgent}
               onToggleWatch={(v) => void handleToggleWatch(v)}
               darkMode={darkMode}
               onToggleDarkMode={handleToggleDarkMode}

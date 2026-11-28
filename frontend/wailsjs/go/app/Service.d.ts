@@ -8,7 +8,7 @@ export function GetAppInfo():Promise<domain.AppInfo>;
 
 export function GetConfig():Promise<domain.AppConfig>;
 
-export function GetDashboardStats(arg1:string):Promise<domain.DashboardStats>;
+export function GetDashboardStats(arg1:string,arg2:string):Promise<domain.DashboardStats>;
 
 export function GetRequestByID(arg1:string):Promise<domain.RequestRecord>;
 

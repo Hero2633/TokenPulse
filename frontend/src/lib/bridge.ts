@@ -11,7 +11,7 @@ import type {
 
 interface BackendService {
   GetAppInfo(): Promise<AppInfo>;
-  GetDashboardStats(rangeKey: string): Promise<DashboardStats>;
+  GetDashboardStats(rangeKey: string, agent: string): Promise<DashboardStats>;
   QueryRequests(q: RequestQuery): Promise<RequestListResult>;
   GetSessions(rangeKey: string): Promise<SessionSummary[]>;
   GetRequestByID(id: string): Promise<RequestRecord | null>;
@@ -63,11 +63,16 @@ export async function getAppInfo(): Promise<AppInfo | null> {
   return app.GetAppInfo();
 }
 
-export async function getDashboardStats(rangeKey: RangeKey): Promise<DashboardStats> {
+export async function getDashboardStats(
+  rangeKey: RangeKey,
+  agent = '',
+): Promise<DashboardStats> {
   const app = getApp();
   if (!app) {
     return {
       rangeKey,
+      selectedAgent: agent,
+      allRequestsCount: 0,
       watchActive: true,
       uptimeSeconds: 120,
       totalRequests: 0,
@@ -109,7 +114,7 @@ export async function getDashboardStats(rangeKey: RangeKey): Promise<DashboardSt
       lastUpdatedUnix: Date.now(),
     };
   }
-  return app.GetDashboardStats(rangeKey);
+  return app.GetDashboardStats(rangeKey, agent);
 }
 
 export async function queryRequests(q: RequestQuery): Promise<RequestListResult> {

@@ -11,7 +11,7 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { AgentIcon } from '../components/AgentIcon';
 import { OverviewTrendChart } from '../components/OverviewTrendChart';
 import { TokenSplitDonut } from '../components/TokenSplitDonut';
@@ -29,6 +29,8 @@ interface DashboardPageProps {
   stats: DashboardStats;
   rangeKey: RangeKey;
   onRangeChange: (r: RangeKey) => void;
+  selectedAgent: string;
+  onSelectAgent: (agent: string) => void;
   onToggleWatch: (enabled: boolean) => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -44,17 +46,21 @@ const rangeOptions: Array<{ key: RangeKey; label: string }> = [
 ];
 
 const modelColors = ['#007AFF', '#6366F1', '#10B981', '#0EA5E9', '#F59E0B'];
+const knownAgentOrder = ['Antigravity', 'Codex', 'Claude Code'];
 
 /**
- * 首页总览（融合 Langfuse / Helicone / ccusage-web 核心观测总览维度）：
- * 1. 顶部核心 4 KPI 总览条（参考费用 & 节省 / 总 Token 吞吐 / 缓存命中率分级 / 请求量与平均·P95耗时）
- * 2. 主可视化 8/4 区：左「按小时/按天消耗趋势（Token/费用/请求三口径）」+ 右「Token 构成环图 & 近5小时滚动窗口」
- * 3. 多维排行 7/5 区：左「高消耗 Top 会话（点击直达）」+ 右「模型消耗排行 & Agent 工具分布」
+ * 首页总览（支持按全部或单个 Agent 独立切换观测）：
+ * 1. 顶部控制带 & Agent 维度切换胶囊栏
+ * 2. 核心 4 KPI 总览条（参考费用 & 节省 / 总 Token 吞吐 / 缓存命中率分级 / 请求量与平均·P95耗时）
+ * 3. 主可视化 8/4 区：左「按小时/按天消耗趋势（Token/费用/请求三口径）」+ 右「Token 构成环图 & 近5小时滚动窗口」
+ * 4. 多维排行 7/5 区：左「高消耗 Top 会话（点击直达）」+ 右「模型消耗排行 & Agent 工具分布（点击切换视角）」
  */
 export const DashboardPage = memo(function DashboardPage({
   stats,
   rangeKey,
   onRangeChange,
+  selectedAgent,
+  onSelectAgent,
   onToggleWatch,
   darkMode,
   onToggleDarkMode,
@@ -68,13 +74,50 @@ export const DashboardPage = memo(function DashboardPage({
       : 0;
   const granularityLabel = rangeKey === 'today' ? '按小时' : '按日';
 
+  // 合并当前时间范围分布与活跃数据源，保持 Antigravity / Codex / Claude Code 稳定排序
+  const agentTabs = useMemo(() => {
+    const map = new Map<string, { name: string; sessions: number; requests: number }>();
+    for (const ab of stats.agentDistributions) {
+      map.set(ab.agent, {
+        name: ab.agent,
+        sessions: ab.sessions,
+        requests: ab.requests,
+      });
+    }
+    for (const ds of stats.dataSources) {
+      if ((ds.status === 'active' || ds.recordCount > 0) && !map.has(ds.name)) {
+        map.set(ds.name, { name: ds.name, sessions: 0, requests: 0 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const ia = knownAgentOrder.indexOf(a.name);
+      const ib = knownAgentOrder.indexOf(b.name);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [stats.agentDistributions, stats.dataSources]);
+
+  const totalRangeRequests = useMemo(
+    () => stats.agentDistributions.reduce((sum, a) => sum + a.requests, 0),
+    [stats.agentDistributions],
+  );
+
   return (
     <div className="h-full overflow-y-auto px-7 pb-8 pt-1 space-y-4">
       {/* 顶部控制带 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <h1 className="text-[23px] font-semibold tracking-tight text-[var(--tp-text-primary)]">
-            总览
+          <h1 className="text-[23px] font-semibold tracking-tight text-[var(--tp-text-primary)] inline-flex items-center gap-2.5">
+            {selectedAgent ? (
+              <>
+                <AgentIcon agent={selectedAgent} size={22} />
+                <span>{selectedAgent} 总览</span>
+              </>
+            ) : (
+              '总览'
+            )}
           </h1>
 
           <button
@@ -145,6 +188,62 @@ export const DashboardPage = memo(function DashboardPage({
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+        </div>
+      </div>
+
+      {/* Agent 切换分段胶囊栏 */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex flex-wrap items-center gap-1 bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] p-1 rounded-2xl">
+          <button
+            type="button"
+            onClick={() => onSelectAgent('')}
+            style={selectedAgent === '' ? { backgroundColor: 'var(--tp-accent)' } : undefined}
+            className={`h-8 px-3.5 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              selectedAgent === ''
+                ? 'text-white'
+                : 'text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)] hover:bg-[var(--tp-surface-subtle)]'
+            }`}
+          >
+            <span>全部 Agent</span>
+            <span
+              className={`text-[11px] tabular-nums px-1.5 py-0.2 rounded-full ${
+                selectedAgent === ''
+                  ? 'bg-white/20 text-white'
+                  : 'bg-[var(--tp-surface-subtle)] text-[var(--tp-text-muted)]'
+              }`}
+            >
+              {totalRangeRequests}
+            </span>
+          </button>
+
+          {agentTabs.map((ag) => {
+            const active = selectedAgent.toLowerCase() === ag.name.toLowerCase();
+            return (
+              <button
+                key={ag.name}
+                type="button"
+                onClick={() => onSelectAgent(ag.name)}
+                style={active ? { backgroundColor: 'var(--tp-accent)' } : undefined}
+                className={`h-8 px-3 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'text-white'
+                    : 'text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)] hover:bg-[var(--tp-surface-subtle)]'
+                }`}
+              >
+                <AgentIcon agent={ag.name} size={16} />
+                <span>{ag.name}</span>
+                <span
+                  className={`text-[11px] tabular-nums px-1.5 py-0.2 rounded-full ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[var(--tp-surface-subtle)] text-[var(--tp-text-muted)]'
+                  }`}
+                >
+                  {ag.sessions > 0 ? `${ag.sessions} 会话 · ${ag.requests}` : `${ag.requests}`}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -440,23 +539,40 @@ export const DashboardPage = memo(function DashboardPage({
               </button>
             </div>
             <div className="space-y-1.5">
-              {stats.agentDistributions.map((ag) => (
-                <div
-                  key={ag.agent}
-                  className="rounded-xl px-3 py-2 bg-[var(--tp-surface-subtle)] flex items-center justify-between text-[12px] tabular-nums"
-                >
-                  <span className="inline-flex items-center gap-2 font-medium text-[var(--tp-text-primary)]">
-                    <AgentIcon agent={ag.agent} size={16} />
-                    {ag.agent}
-                    <span className="text-[11px] text-[var(--tp-text-muted)] font-normal">
-                      {ag.sessions} 会话 · {ag.requests} 次
+              {stats.agentDistributions.map((ag) => {
+                const isSelected =
+                  selectedAgent.toLowerCase() === ag.agent.toLowerCase();
+                return (
+                  <button
+                    key={ag.agent}
+                    type="button"
+                    onClick={() =>
+                      onSelectAgent(isSelected ? '' : ag.agent)
+                    }
+                    className={`w-full rounded-xl px-3 py-2 flex items-center justify-between text-[12px] tabular-nums border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--tp-accent-soft)] border-[var(--tp-accent)]/40'
+                        : 'bg-[var(--tp-surface-subtle)] border-transparent hover:border-[var(--tp-divider)]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 font-medium text-[var(--tp-text-primary)]">
+                      <AgentIcon agent={ag.agent} size={16} />
+                      <span>{ag.agent}</span>
+                      <span className="text-[11px] text-[var(--tp-text-muted)] font-normal">
+                        {ag.sessions} 会话 · {ag.requests} 次
+                      </span>
+                      {isSelected && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-medium bg-[var(--tp-accent)] text-white">
+                          当前视角
+                        </span>
+                      )}
                     </span>
-                  </span>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                    {formatCost(ag.costUsd)}
-                  </span>
-                </div>
-              ))}
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {formatCost(ag.costUsd)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

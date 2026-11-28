@@ -35,9 +35,10 @@ type Store struct {
 	agFileCount  int
 	agLastSyncAt time.Time
 
-	// Codex 状态
+	// Codex 状态（含子代理归并）
 	codexRecs       map[string][]domain.RequestRecord // filePath -> records
-	codexTitles     map[string]string                 // sessionID -> thread_name
+	codexTitles     map[string]string                 // sessionID -> thread_name / 兜底标题
+	codexParentOf   map[string]string                 // subagentID -> parentThreadID
 	codexFileCount  int
 	codexLastSyncAt time.Time
 
@@ -51,19 +52,20 @@ type Store struct {
 // New 创建并初始化多数据源 Store。
 func New(cfg domain.AppConfig) *Store {
 	return &Store{
-		startedAt:    time.Now(),
-		cfg:          cfg,
-		watchActive:  cfg.WatchEnabled,
-		fileModTimes: make(map[string]time.Time),
-		fileSizes:    make(map[string]int64),
-		agRecs:       make(map[string][]domain.RequestRecord),
-		agTitles:     make(map[string]string),
-		agParentOf:   make(map[string]string),
-		agObserved:   make(map[string]map[int]time.Time),
-		codexRecs:    make(map[string][]domain.RequestRecord),
-		codexTitles:  make(map[string]string),
-		claudeRecs:   make(map[string][]domain.RequestRecord),
-		claudeTitles: make(map[string]string),
+		startedAt:     time.Now(),
+		cfg:           cfg,
+		watchActive:   cfg.WatchEnabled,
+		fileModTimes:  make(map[string]time.Time),
+		fileSizes:     make(map[string]int64),
+		agRecs:        make(map[string][]domain.RequestRecord),
+		agTitles:      make(map[string]string),
+		agParentOf:    make(map[string]string),
+		agObserved:    make(map[string]map[int]time.Time),
+		codexRecs:     make(map[string][]domain.RequestRecord),
+		codexTitles:   make(map[string]string),
+		codexParentOf: make(map[string]string),
+		claudeRecs:    make(map[string][]domain.RequestRecord),
+		claudeTitles:  make(map[string]string),
 	}
 }
 
@@ -118,6 +120,7 @@ func (s *Store) UpdateConfig(cfg domain.AppConfig) error {
 		s.clearFileCacheKeysLocked(s.codexRecs)
 		s.codexRecs = make(map[string][]domain.RequestRecord)
 		s.codexTitles = make(map[string]string)
+		s.codexParentOf = make(map[string]string)
 	}
 	if claudeChanged {
 		s.clearFileCacheKeysLocked(s.claudeRecs)
@@ -287,6 +290,22 @@ func (s *Store) scanCodex(codexHome string, rules []domain.PricingRule, now time
 	titles := codex.LoadSessionTitles(codexHome)
 	changed := false
 
+	alive := make(map[string]struct{}, len(files))
+	for _, fp := range files {
+		alive[fp] = struct{}{}
+	}
+	// 清理已从磁盘删除或被压缩替换的旧路径缓存（防 .jsonl -> .jsonl.zst 双重统计）
+	s.mu.Lock()
+	for fp := range s.codexRecs {
+		if _, ok := alive[fp]; !ok {
+			delete(s.codexRecs, fp)
+			delete(s.fileSizes, fp)
+			delete(s.fileModTimes, fp)
+			changed = true
+		}
+	}
+	s.mu.Unlock()
+
 	// 检测 session_index.jsonl 是否有标题更新
 	idxPath := filepath.Join(codexHome, "session_index.jsonl")
 	if info, statErr := os.Stat(idxPath); statErr == nil {
@@ -328,7 +347,7 @@ func (s *Store) scanCodex(codexHome string, rules []domain.PricingRule, now time
 			continue
 		}
 
-		sid, title, recs, parseErr := codex.ParseRollout(path, rules, titles)
+		res, parseErr := codex.ParseRollout(path, rules, titles)
 		if parseErr != nil {
 			continue
 		}
@@ -336,10 +355,13 @@ func (s *Store) scanCodex(codexHome string, rules []domain.PricingRule, now time
 		s.mu.Lock()
 		s.fileSizes[path] = info.Size()
 		s.fileModTimes[path] = info.ModTime()
-		if title != "" && sid != "" {
-			s.codexTitles[sid] = title
+		if res.ParentSessionID != "" && res.SessionID != "" {
+			s.codexParentOf[res.SessionID] = res.ParentSessionID
 		}
-		s.codexRecs[path] = recs
+		if res.SessionTitle != "" && res.SessionID != "" && s.codexTitles[res.SessionID] == "" {
+			s.codexTitles[res.SessionID] = res.SessionTitle
+		}
+		s.codexRecs[path] = res.Records
 		s.mu.Unlock()
 		changed = true
 	}
@@ -357,6 +379,21 @@ func (s *Store) scanClaude(projectsDir string, rules []domain.PricingRule, now t
 		return false, err
 	}
 	changed := false
+
+	alive := make(map[string]struct{}, len(files))
+	for _, tf := range files {
+		alive[tf.Path] = struct{}{}
+	}
+	s.mu.Lock()
+	for fp := range s.claudeRecs {
+		if _, ok := alive[fp]; !ok {
+			delete(s.claudeRecs, fp)
+			delete(s.fileSizes, fp)
+			delete(s.fileModTimes, fp)
+			changed = true
+		}
+	}
+	s.mu.Unlock()
 
 	for _, tf := range files {
 		info, statErr := os.Stat(tf.Path)
@@ -417,7 +454,13 @@ func (s *Store) collectAllRecordsLocked() []domain.RequestRecord {
 
 	for _, recs := range s.codexRecs {
 		for _, r := range recs {
-			if t := s.codexTitles[r.SessionID]; t != "" {
+			origSID := r.SessionID
+			rootSID := antigravity.ResolveRootSession(origSID, s.codexParentOf)
+			if rootSID != origSID {
+				r.SubagentSessionID = origSID
+				r.SessionID = rootSID
+			}
+			if t := s.codexTitles[rootSID]; t != "" {
 				r.SessionTitle = t
 			}
 			all = append(all, r)
@@ -442,25 +485,84 @@ func (s *Store) collectAllRecordsLocked() []domain.RequestRecord {
 	return all
 }
 
-func (s *Store) GetDashboardStats(rangeKey string) domain.DashboardStats {
+func (s *Store) GetDashboardStats(rangeKey string, agent string) domain.DashboardStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	allRecs := s.collectAllRecordsLocked()
-	filtered := filterByRange(allRecs, rangeKey)
+	inRangeAll := filterByRange(allRecs, rangeKey)
 
 	stats := domain.DashboardStats{
-		RangeKey:        normalizeRangeKey(rangeKey),
-		WatchActive:     s.watchActive,
-		UptimeSeconds:   int64(time.Since(s.startedAt).Seconds()),
-		DailyBudgetUSD:  s.cfg.DailyBudgetUSD,
-		LastUpdatedUnix: s.lastSyncAt.UnixMilli(),
+		RangeKey:         normalizeRangeKey(rangeKey),
+		AllRequestsCount: len(allRecs),
+		WatchActive:      s.watchActive,
+		UptimeSeconds:    int64(time.Since(s.startedAt).Seconds()),
+		DailyBudgetUSD:   s.cfg.DailyBudgetUSD,
+		LastUpdatedUnix:  s.lastSyncAt.UnixMilli(),
+	}
+
+	// 先基于当前时间范围内全部 Agent 数据构建完整 Agent 分布（供顶部切换栏与分布卡展示）
+	var inRangeTotalTokens int64
+	agentMap := make(map[string]*domain.AgentBreakdown)
+	agentSessions := make(map[string]map[string]struct{})
+	for _, r := range inRangeAll {
+		agKey := r.Agent
+		if agKey == "" {
+			agKey = "Unknown"
+		}
+		ab, ok := agentMap[agKey]
+		if !ok {
+			ab = &domain.AgentBreakdown{Agent: agKey}
+			agentMap[agKey] = ab
+			agentSessions[agKey] = make(map[string]struct{})
+		}
+		recTotal := r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
+		ab.Requests++
+		ab.TotalTokens += recTotal
+		ab.CostUSD += r.CostUSD
+		agentSessions[agKey][r.SessionID] = struct{}{}
+		inRangeTotalTokens += recTotal
+	}
+	for agKey, ab := range agentMap {
+		ab.Sessions = len(agentSessions[agKey])
+		if inRangeTotalTokens > 0 {
+			ab.SharePercent = float64(ab.TotalTokens) / float64(inRangeTotalTokens) * 100.0
+		}
+		stats.AgentDistributions = append(stats.AgentDistributions, *ab)
+	}
+	sort.Slice(stats.AgentDistributions, func(i, j int) bool {
+		return stats.AgentDistributions[i].TotalTokens > stats.AgentDistributions[j].TotalTokens
+	})
+
+	selected := strings.TrimSpace(agent)
+	filtered := inRangeAll
+	rollingBase := allRecs
+	if selected != "" {
+		canonical := selected
+		for _, r := range allRecs {
+			if strings.EqualFold(r.Agent, selected) {
+				canonical = r.Agent
+				break
+			}
+		}
+		stats.SelectedAgent = canonical
+
+		filtered = make([]domain.RequestRecord, 0, len(inRangeAll))
+		for _, r := range inRangeAll {
+			if strings.EqualFold(r.Agent, selected) {
+				filtered = append(filtered, r)
+			}
+		}
+		rollingBase = make([]domain.RequestRecord, 0, len(allRecs))
+		for _, r := range allRecs {
+			if strings.EqualFold(r.Agent, selected) {
+				rollingBase = append(rollingBase, r)
+			}
+		}
 	}
 
 	sessionSet := make(map[string]struct{})
 	modelMap := make(map[string]*domain.ModelBreakdown)
-	agentMap := make(map[string]*domain.AgentBreakdown)
-	agentSessions := make(map[string]map[string]struct{})
 	recentModelsSeen := make(map[string]struct{})
 	var speedSum float64
 	var speedCount int
@@ -515,21 +617,6 @@ func (s *Store) GetDashboardStats(rangeKey string) domain.DashboardStats {
 		mb.TotalTokens += recTotal
 		mb.CostUSD += r.CostUSD
 
-		agKey := r.Agent
-		if agKey == "" {
-			agKey = "Unknown"
-		}
-		ab, ok := agentMap[agKey]
-		if !ok {
-			ab = &domain.AgentBreakdown{Agent: agKey}
-			agentMap[agKey] = ab
-			agentSessions[agKey] = make(map[string]struct{})
-		}
-		ab.Requests++
-		ab.TotalTokens += recTotal
-		ab.CostUSD += r.CostUSD
-		agentSessions[agKey][r.SessionID] = struct{}{}
-
 		if _, seen := recentModelsSeen[r.ActualModel]; !seen && r.ActualModel != "" {
 			recentModelsSeen[r.ActualModel] = struct{}{}
 			stats.RecentModels = append(stats.RecentModels, r.ActualModel)
@@ -572,19 +659,8 @@ func (s *Store) GetDashboardStats(rangeKey string) domain.DashboardStats {
 		return stats.ModelDistributions[i].TotalTokens > stats.ModelDistributions[j].TotalTokens
 	})
 
-	for agKey, ab := range agentMap {
-		ab.Sessions = len(agentSessions[agKey])
-		if stats.TotalTokens > 0 {
-			ab.SharePercent = float64(ab.TotalTokens) / float64(stats.TotalTokens) * 100.0
-		}
-		stats.AgentDistributions = append(stats.AgentDistributions, *ab)
-	}
-	sort.Slice(stats.AgentDistributions, func(i, j int) bool {
-		return stats.AgentDistributions[i].TotalTokens > stats.AgentDistributions[j].TotalTokens
-	})
-
 	stats.TimeSeries = buildTimeSeries(filtered, stats.RangeKey)
-	stats.Rolling5h = buildRollingWindow(allRecs, 5)
+	stats.Rolling5h = buildRollingWindow(rollingBase, 5)
 	stats.TopSessions = s.buildTopSessionsLocked(filtered, 5)
 	stats.InputSparkline, stats.OutputSparkline = buildSparklines(filtered)
 

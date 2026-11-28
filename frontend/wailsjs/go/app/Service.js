@@ -14,8 +14,8 @@ export function GetConfig() {
   return window['go']['app']['Service']['GetConfig']();
 }
 
-export function GetDashboardStats(arg1) {
-  return window['go']['app']['Service']['GetDashboardStats'](arg1);
+export function GetDashboardStats(arg1, arg2) {
+  return window['go']['app']['Service']['GetDashboardStats'](arg1, arg2);
 }
 
 export function GetRequestByID(arg1) {

@@ -334,6 +334,8 @@ export namespace domain {
 	}
 	export class DashboardStats {
 	    rangeKey: string;
+	    selectedAgent: string;
+	    allRequestsCount: number;
 	    watchActive: boolean;
 	    uptimeSeconds: number;
 	    totalRequests: number;
@@ -372,6 +374,8 @@ export namespace domain {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.rangeKey = source["rangeKey"];
+	        this.selectedAgent = source["selectedAgent"];
+	        this.allRequestsCount = source["allRequestsCount"];
 	        this.watchActive = source["watchActive"];
 	        this.uptimeSeconds = source["uptimeSeconds"];
 	        this.totalRequests = source["totalRequests"];

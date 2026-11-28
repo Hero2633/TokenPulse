@@ -19,7 +19,7 @@ import (
 
 // 构建期可通过 -ldflags 注入的开源版本信息。
 var (
-	Version   = "v0.1.0"
+	Version   = "v0.2.1"
 	Commit    = "dev"
 	BuildDate = ""
 )
@@ -113,8 +113,8 @@ func (s *Service) GetAppInfo() domain.AppInfo {
 	}
 }
 
-func (s *Service) GetDashboardStats(rangeKey string) domain.DashboardStats {
-	return s.store.GetDashboardStats(rangeKey)
+func (s *Service) GetDashboardStats(rangeKey string, agent string) domain.DashboardStats {
+	return s.store.GetDashboardStats(rangeKey, agent)
 }
 
 func (s *Service) QueryRequests(q domain.RequestQuery) domain.RequestListResult {

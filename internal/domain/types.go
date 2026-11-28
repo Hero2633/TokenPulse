@@ -144,6 +144,8 @@ type DataSourceStatus struct {
 
 type DashboardStats struct {
 	RangeKey            string             `json:"rangeKey"`
+	SelectedAgent       string             `json:"selectedAgent"`
+	AllRequestsCount    int                `json:"allRequestsCount"`
 	WatchActive         bool               `json:"watchActive"`
 	UptimeSeconds       int64              `json:"uptimeSeconds"`
 	TotalRequests       int                `json:"totalRequests"`

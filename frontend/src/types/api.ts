@@ -135,6 +135,8 @@ export interface DataSourceStatus {
 
 export interface DashboardStats {
   rangeKey: RangeKey;
+  selectedAgent: string;
+  allRequestsCount: number;
   watchActive: boolean;
   uptimeSeconds: number;
   totalRequests: number;

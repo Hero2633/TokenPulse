@@ -41,7 +41,7 @@ const providerMetas: ProviderMeta[] = [
     id: 'codex',
     kind: 'codex',
     title: 'Codex',
-    subtitle: 'sessions/**/*.jsonl & session_index.jsonl',
+    subtitle: 'sessions/**/*.jsonl(.zst) & session_index.jsonl',
     sharedNote: 'Codex CLI、Codex Desktop App 与 IDE 扩展共享 ~/.codex 会话账本',
     configPath: (cfg, ds) => cfg?.codexHomeDir || ds?.path || '未配置',
     applyPath: (cfg, picked) => ({ ...cfg, codexHomeDir: picked }),

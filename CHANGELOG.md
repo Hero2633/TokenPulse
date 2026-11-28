@@ -2,6 +2,15 @@
 
 本项目版本遵循 [Semantic Versioning](https://semver.org/)，更新日志遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
 
+## [v0.2.1] - 2026-11-28
+
+### Added
+- **Codex 压缩归档日志完整支持**：引入纯 Go Zstandard 解压支持，完整读取 `~/.codex/sessions/**/*.jsonl.zst` 历史压缩会话账本，识别子代理会话关系并归并至主会话，同时为早期无索引会话自动提取首条可读短标题（不保存对话正文）。
+- **总览页按 Agent 维度切换**：首页新增 `全部 Agent` / `Antigravity` / `Codex` / `Claude Code` 分段切换胶囊与分布卡点击联动，支持独立查看单个 AI 工具的费用、Token 吞吐、趋势图、滚动窗口与会话排行。
+
+### Changed
+- **OpenAI Codex 官方图标**：将 Codex 图标更新为 OpenAI 官方 Blossom 矢量徽标。
+
 ## [v0.2.0] - 2026-11-28
 
 ### Added

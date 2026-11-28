@@ -100,6 +100,7 @@ type DashboardStats struct {
 	TotalTokens         int64              `json:"totalTokens"`         // 总吞吐 Token
 	PeakInputTokens     int64              `json:"peakInputTokens"`     // 单次最大新增输入
 	PeakOutputTokens    int64              `json:"peakOutputTokens"`    // 单次最大输出
+	PeakContextTokens   int64              `json:"peakContextTokens"`   // 单次最高上下文窗口 (input + cacheRead)
 	AvgCacheHitRate     float64            `json:"avgCacheHitRate"`     // 加权平均缓存命中率 (0~100)
 	AvgSpeedTokensPerS  float64            `json:"avgSpeedTokensPerS"`  // 平均估算输出速度
 	TotalCostUSD        float64            `json:"totalCostUsd"`        // 范围内估算总费用
@@ -109,6 +110,7 @@ type DashboardStats struct {
 	OutputSparkline     []SparkPoint       `json:"outputSparkline"`     // 输出趋势微图
 	ModelDistributions  []ModelBreakdown   `json:"modelDistributions"`  // 模型分布占比
 	RecentModels        []string           `json:"recentModels"`        // 近期调用模型列表
+	RecentRequests      []RequestRecord    `json:"recentRequests"`      // 最新 6 条请求动态
 	DataSources         []DataSourceStatus `json:"dataSources"`         // 各数据源健康状态
 	LastUpdatedUnix     int64              `json:"lastUpdatedUnix"`     // 最后更新时间
 }

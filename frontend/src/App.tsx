@@ -29,6 +29,7 @@ const emptyStats: DashboardStats = {
   totalTokens: 0,
   peakInputTokens: 0,
   peakOutputTokens: 0,
+  peakContextTokens: 0,
   avgCacheHitRate: 0,
   avgSpeedTokensPerS: 0,
   totalCostUsd: 0,
@@ -38,6 +39,7 @@ const emptyStats: DashboardStats = {
   outputSparkline: [],
   modelDistributions: [],
   recentModels: [],
+  recentRequests: [],
   dataSources: [],
   lastUpdatedUnix: 0,
 };
@@ -53,15 +55,6 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const loadStats = useCallback(
-    async (rk: RangeKey) => {
-      const s = await getDashboardStats(rk);
-      setStats(s);
-    },
-    [],
-  );
-
-  // 初始化加载配置与统计
   useEffect(() => {
     void getConfig().then((cfg) => {
       if (cfg) {
@@ -71,63 +64,62 @@ export function App() {
     });
   }, []);
 
-  // 应用深色模式 class
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
-  // 随周期变化或后端推送刷新统计
   useEffect(() => {
-    void loadStats(rangeKey);
-  }, [rangeKey, refreshTick, loadStats]);
+    let alive = true;
+    void getDashboardStats(rangeKey).then((s) => {
+      if (alive) setStats(s);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [rangeKey, refreshTick]);
 
-  // 订阅后端实时文件监听事件 + 1 秒轻量递增运行时长显示
+  // 仅在后端文件监听确实发现新日志变更时刷新，彻底移除无意义的每秒整树重渲染
   useEffect(() => {
-    const off = onDataUpdated(() => {
+    return onDataUpdated(() => {
       setRefreshTick((t) => t + 1);
     });
-    const timer = window.setInterval(() => {
-      setStats((prev) => ({
-        ...prev,
-        uptimeSeconds: prev.uptimeSeconds + 1,
-      }));
-    }, 1000);
-    return () => {
-      off();
-      window.clearInterval(timer);
-    };
   }, []);
 
-  const handleToggleWatch = async (enabled: boolean) => {
+  const handleToggleCollapse = useCallback(() => {
+    setSidebarCollapsed((c) => !c);
+  }, []);
+
+  const handleToggleWatch = useCallback(async (enabled: boolean) => {
     const next = await toggleWatch(enabled);
     setStats((prev) => ({ ...prev, watchActive: next }));
-    setRefreshTick((t) => t + 1);
-  };
+  }, []);
 
-  const handleForceRefresh = async () => {
+  const handleForceRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await forceRefresh();
-      setRefreshTick((t) => t + 1);
     } finally {
-      setTimeout(() => setRefreshing(false), 300);
+      window.setTimeout(() => setRefreshing(false), 260);
     }
-  };
+  }, []);
 
-  const handleToggleDarkMode = async () => {
-    const nextDark = !darkMode;
-    setDarkMode(nextDark);
-    if (config) {
-      const nextCfg: AppConfig = { ...config, theme: nextDark ? 'dark' : 'light' };
-      setConfig(nextCfg);
-      await saveConfig(nextCfg);
-    }
-  };
+  const handleToggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const nextDark = !prev;
+      setConfig((cur) => {
+        if (!cur) return cur;
+        const updated: AppConfig = { ...cur, theme: nextDark ? 'dark' : 'light' };
+        void saveConfig(updated);
+        return updated;
+      });
+      return nextDark;
+    });
+  }, []);
 
-  const handleConfigSaved = (cfg: AppConfig) => {
+  const handleConfigSaved = useCallback((cfg: AppConfig) => {
     setConfig(cfg);
     setRefreshTick((t) => t + 1);
-  };
+  }, []);
 
   return (
     <div
@@ -138,8 +130,9 @@ export function App() {
         activePage={activePage}
         onSelectPage={setActivePage}
         collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onToggleCollapse={handleToggleCollapse}
         totalRequests={stats.totalRequests}
+        watchActive={stats.watchActive}
       />
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -158,7 +151,7 @@ export function App() {
               onForceRefresh={() => void handleForceRefresh()}
               refreshing={refreshing}
               darkMode={darkMode}
-              onToggleDarkMode={() => void handleToggleDarkMode()}
+              onToggleDarkMode={handleToggleDarkMode}
               onNavigate={setActivePage}
             />
           )}

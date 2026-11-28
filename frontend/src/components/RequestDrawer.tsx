@@ -4,10 +4,10 @@ import {
   Clock,
   Cpu,
   Layers,
-  ShieldCheck,
   Wrench,
   X,
 } from 'lucide-react';
+import { AgentIcon } from './AgentIcon';
 import type { RequestRecord } from '../types/api';
 import {
   formatCost,
@@ -16,6 +16,7 @@ import {
   formatPercent,
   formatSpeed,
   formatTokensExact,
+  getCacheHitStyle,
   getDurationTone,
 } from '../lib/format';
 
@@ -28,37 +29,37 @@ export function RequestDrawer({ record, onClose }: RequestDrawerProps) {
   if (!record) return null;
 
   const totalInput = record.inputTokens + record.cacheRead;
+  const hitStyle = getCacheHitStyle(record.cacheHitRate);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="flex-1 bg-black/20 dark:bg-black/50 backdrop-blur-[2px]"
-        onClick={onClose}
-      />
+      <div className="flex-1 bg-black/22 dark:bg-black/50" onClick={onClose} />
       <div
         style={{ backgroundColor: 'var(--tp-card-bg)' }}
-        className="w-[420px] max-w-[92vw] h-full border-l border-[var(--tp-divider)] shadow-2xl flex flex-col"
+        className="w-[410px] max-w-[92vw] h-full border-l border-[var(--tp-divider)] shadow-2xl flex flex-col"
       >
         <div className="px-5 py-4 border-b border-[var(--tp-divider)] flex items-center justify-between">
-          <div>
-            <h3 className="text-[16px] font-semibold text-[var(--tp-text-primary)]">
-              请求元数据详情
-            </h3>
-            <p className="text-[12px] text-[var(--tp-text-muted)] mt-0.5 tabular-nums">
-              {formatDateTime(record.timestamp)} · 步序 #{record.stepIndex}
-            </p>
+          <div className="flex items-center gap-2.5">
+            <AgentIcon agent={record.agent} size={24} />
+            <div>
+              <h3 className="text-[15.5px] font-semibold text-[var(--tp-text-primary)]">
+                请求详情
+              </h3>
+              <p className="text-[12px] text-[var(--tp-text-muted)] mt-0.5 tabular-nums">
+                {formatDateTime(record.timestamp)} · 步序 #{record.stepIndex}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--tp-text-secondary)] hover:bg-black/5 dark:hover:bg-white/10"
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--tp-text-secondary)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* 模型与身份 */}
           <div className="rounded-2xl p-4 bg-[var(--tp-surface-subtle)] space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-[var(--tp-text-secondary)] flex items-center gap-1.5">
@@ -94,14 +95,13 @@ export function RequestDrawer({ record, onClose }: RequestDrawerProps) {
             </div>
           </div>
 
-          {/* Token 细分 */}
           <div className="rounded-2xl p-4 border border-[var(--tp-divider)] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-[var(--tp-accent)]" /> Token 精确构成
+                <Layers className="w-4 h-4 text-[var(--tp-accent)]" /> Token 构成
               </span>
-              <span className="text-[12px] font-semibold text-[var(--tp-accent)] tabular-nums">
-                命中率 {formatPercent(record.cacheHitRate)}
+              <span className={`px-2 py-0.5 rounded-full text-[11.5px] font-semibold tabular-nums ${hitStyle.badgeClass}`}>
+                命中率 {formatPercent(record.cacheHitRate)} · {hitStyle.label}
               </span>
             </div>
 
@@ -116,42 +116,40 @@ export function RequestDrawer({ record, onClose }: RequestDrawerProps) {
 
             {record.savedCostUsd > 0 && (
               <div className="rounded-xl px-3 py-2 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[12px] flex items-center justify-between tabular-nums">
-                <span>本次缓存命中估算节省</span>
+                <span>缓存命中节省</span>
                 <span className="font-semibold">{formatCost(record.savedCostUsd)}</span>
               </div>
             )}
           </div>
 
-          {/* 耗时与速度估算口径 */}
           <div className="rounded-2xl p-4 border border-[var(--tp-divider)] space-y-2.5">
             <div className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-[var(--tp-accent)]" /> 性能估算（本地日志口径）
+              <Clock className="w-4 h-4 text-[var(--tp-accent)]" /> 性能指标
             </div>
             <div className="flex items-center justify-between text-[13px] tabular-nums">
-              <span className="text-[var(--tp-text-secondary)]">首字耗时 (TTFT)</span>
+              <span className="text-[var(--tp-text-secondary)]">首字耗时</span>
               <span className="text-[var(--tp-text-muted)]">
-                {record.ttftSeconds !== null ? formatDuration(record.ttftSeconds, true) : '—（日志无原生字段）'}
+                {record.ttftSeconds !== null ? formatDuration(record.ttftSeconds, true) : '—'}
               </span>
             </div>
             <div className="flex items-center justify-between text-[13px] tabular-nums">
-              <span className="text-[var(--tp-text-secondary)]">估算总耗时</span>
+              <span className="text-[var(--tp-text-secondary)]">耗时</span>
               <span className={`font-medium ${getDurationTone(record.durationSeconds)}`}>
                 {formatDuration(record.durationSeconds, record.durationApprox)}
               </span>
             </div>
             <div className="flex items-center justify-between text-[13px] tabular-nums">
-              <span className="text-[var(--tp-text-secondary)]">估算输出速度</span>
+              <span className="text-[var(--tp-text-secondary)]">输出速度</span>
               <span className="font-medium text-[var(--tp-text-primary)]">
                 {formatSpeed(record.tokensPerSec)}
               </span>
             </div>
           </div>
 
-          {/* 工具与思考元信息（不含正文） */}
           <div className="rounded-2xl p-4 border border-[var(--tp-divider)] space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
-                <Wrench className="w-4 h-4 text-[var(--tp-accent)]" /> 工具调用名称
+                <Wrench className="w-4 h-4 text-[var(--tp-accent)]" /> 工具调用
               </span>
               <span className="text-[12px] text-[var(--tp-text-muted)] tabular-nums">
                 {record.toolNames.length} 个
@@ -169,31 +167,24 @@ export function RequestDrawer({ record, onClose }: RequestDrawerProps) {
                 ))}
               </div>
             ) : (
-              <p className="text-[12px] text-[var(--tp-text-muted)]">本步未调用外部工具（纯文本回复）</p>
+              <p className="text-[12px] text-[var(--tp-text-muted)]">无工具调用</p>
             )}
 
             <div className="pt-2 border-t border-[var(--tp-divider)] flex items-center justify-between text-[12px]">
               <span className="text-[var(--tp-text-secondary)] flex items-center gap-1.5">
-                <Brain className="w-3.5 h-3.5" /> 思考过程长度
+                <Brain className="w-3.5 h-3.5" /> 思考长度
               </span>
               <span className="text-[var(--tp-text-primary)] tabular-nums">
-                {record.hasThinking ? `${record.thinkingChars.toLocaleString()} 字符（未存正文）` : '无'}
+                {record.hasThinking ? `${record.thinkingChars.toLocaleString()} 字符` : '无'}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-[12px]">
-              <span className="text-[var(--tp-text-secondary)]">所属会话 ID</span>
+              <span className="text-[var(--tp-text-secondary)]">会话 ID</span>
               <span className="font-mono text-[11px] text-[var(--tp-text-muted)] select-text">
                 {record.sessionId}
               </span>
             </div>
-          </div>
-
-          <div className="rounded-2xl p-3.5 bg-emerald-500/[0.07] border border-emerald-500/20 flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-            <p className="text-[12px] leading-relaxed text-[var(--tp-text-secondary)]">
-              为保护代码与隐私安全，TokenPulse 解析本地会话日志时已自动丢弃对话正文、思考文本及工具参数，仅保留上述统计元数据。
-            </p>
           </div>
         </div>
       </div>

@@ -34,6 +34,59 @@ export function formatPercent(p: number | null | undefined): string {
   return `${p.toFixed(2)}%`;
 }
 
+export interface CacheHitStyle {
+  tier: 'excellent' | 'normal' | 'low' | 'none';
+  label: string;
+  textClass: string;
+  badgeClass: string;
+  strokeColor: string;
+}
+
+/**
+ * 区分优秀、正常、偏低与未命中缓存的语义色阶：
+ * - >= 85%：优秀（翡翠绿）
+ * - 55% ~ 84.99%：正常（清透蓝）
+ * - 1% ~ 54.99%：偏低（琥珀橙）
+ * - 0%：冷启动 / 未命中（中性灰）
+ */
+export function getCacheHitStyle(rate: number | null | undefined): CacheHitStyle {
+  const val = rate ?? 0;
+  if (val >= 85) {
+    return {
+      tier: 'excellent',
+      label: '优秀',
+      textClass: 'text-emerald-600 dark:text-emerald-400',
+      badgeClass: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+      strokeColor: '#10B981',
+    };
+  }
+  if (val >= 55) {
+    return {
+      tier: 'normal',
+      label: '正常',
+      textClass: 'text-sky-600 dark:text-sky-400',
+      badgeClass: 'bg-sky-500/12 text-sky-700 dark:text-sky-300',
+      strokeColor: '#0EA5E9',
+    };
+  }
+  if (val > 0) {
+    return {
+      tier: 'low',
+      label: '偏低',
+      textClass: 'text-amber-600 dark:text-amber-400',
+      badgeClass: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+      strokeColor: '#F59E0B',
+    };
+  }
+  return {
+    tier: 'none',
+    label: '冷启动',
+    textClass: 'text-[var(--tp-text-muted)]',
+    badgeClass: 'bg-slate-500/10 text-[var(--tp-text-muted)]',
+    strokeColor: '#94A3B8',
+  };
+}
+
 export function formatTimeShort(tsMs: number): string {
   if (!tsMs) return '—';
   const d = new Date(tsMs);
@@ -72,14 +125,6 @@ export function formatSpeed(tokPerSec: number | null | undefined): string {
     return '—';
   }
   return `${Math.round(tokPerSec)} token/秒`;
-}
-
-export function formatUptime(sec: number): string {
-  const safe = Math.max(0, Math.floor(sec));
-  const h = Math.floor(safe / 3600);
-  const m = Math.floor((safe % 3600) / 60);
-  const s = safe % 60;
-  return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
 export function shortSessionId(id: string): string {

@@ -92,123 +92,6 @@ export namespace model {
 	        this.complianceTag = source["complianceTag"];
 	    }
 	}
-	export class ModelBreakdown {
-	    model: string;
-	    requests: number;
-	    inputTokens: number;
-	    outputTokens: number;
-	    cacheRead: number;
-	    totalTokens: number;
-	    costUsd: number;
-	    sharePercent: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ModelBreakdown(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.model = source["model"];
-	        this.requests = source["requests"];
-	        this.inputTokens = source["inputTokens"];
-	        this.outputTokens = source["outputTokens"];
-	        this.cacheRead = source["cacheRead"];
-	        this.totalTokens = source["totalTokens"];
-	        this.costUsd = source["costUsd"];
-	        this.sharePercent = source["sharePercent"];
-	    }
-	}
-	export class SparkPoint {
-	    label: string;
-	    value: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new SparkPoint(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.label = source["label"];
-	        this.value = source["value"];
-	    }
-	}
-	export class DashboardStats {
-	    rangeKey: string;
-	    watchActive: boolean;
-	    uptimeSeconds: number;
-	    totalRequests: number;
-	    activeSessions: number;
-	    totalInputTokens: number;
-	    totalOutputTokens: number;
-	    totalCacheWrite: number;
-	    totalCacheRead: number;
-	    totalTokens: number;
-	    peakInputTokens: number;
-	    peakOutputTokens: number;
-	    avgCacheHitRate: number;
-	    avgSpeedTokensPerS: number;
-	    totalCostUsd: number;
-	    totalSavedCostUsd: number;
-	    dailyBudgetUsd: number;
-	    inputSparkline: SparkPoint[];
-	    outputSparkline: SparkPoint[];
-	    modelDistributions: ModelBreakdown[];
-	    recentModels: string[];
-	    dataSources: DataSourceStatus[];
-	    lastUpdatedUnix: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new DashboardStats(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.rangeKey = source["rangeKey"];
-	        this.watchActive = source["watchActive"];
-	        this.uptimeSeconds = source["uptimeSeconds"];
-	        this.totalRequests = source["totalRequests"];
-	        this.activeSessions = source["activeSessions"];
-	        this.totalInputTokens = source["totalInputTokens"];
-	        this.totalOutputTokens = source["totalOutputTokens"];
-	        this.totalCacheWrite = source["totalCacheWrite"];
-	        this.totalCacheRead = source["totalCacheRead"];
-	        this.totalTokens = source["totalTokens"];
-	        this.peakInputTokens = source["peakInputTokens"];
-	        this.peakOutputTokens = source["peakOutputTokens"];
-	        this.avgCacheHitRate = source["avgCacheHitRate"];
-	        this.avgSpeedTokensPerS = source["avgSpeedTokensPerS"];
-	        this.totalCostUsd = source["totalCostUsd"];
-	        this.totalSavedCostUsd = source["totalSavedCostUsd"];
-	        this.dailyBudgetUsd = source["dailyBudgetUsd"];
-	        this.inputSparkline = this.convertValues(source["inputSparkline"], SparkPoint);
-	        this.outputSparkline = this.convertValues(source["outputSparkline"], SparkPoint);
-	        this.modelDistributions = this.convertValues(source["modelDistributions"], ModelBreakdown);
-	        this.recentModels = source["recentModels"];
-	        this.dataSources = this.convertValues(source["dataSources"], DataSourceStatus);
-	        this.lastUpdatedUnix = source["lastUpdatedUnix"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	
-	
 	export class RequestRecord {
 	    id: string;
 	    timestamp: number;
@@ -273,6 +156,127 @@ export namespace model {
 	        this.toolNames = source["toolNames"];
 	    }
 	}
+	export class ModelBreakdown {
+	    model: string;
+	    requests: number;
+	    inputTokens: number;
+	    outputTokens: number;
+	    cacheRead: number;
+	    totalTokens: number;
+	    costUsd: number;
+	    sharePercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ModelBreakdown(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.model = source["model"];
+	        this.requests = source["requests"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheRead = source["cacheRead"];
+	        this.totalTokens = source["totalTokens"];
+	        this.costUsd = source["costUsd"];
+	        this.sharePercent = source["sharePercent"];
+	    }
+	}
+	export class SparkPoint {
+	    label: string;
+	    value: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SparkPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.value = source["value"];
+	    }
+	}
+	export class DashboardStats {
+	    rangeKey: string;
+	    watchActive: boolean;
+	    uptimeSeconds: number;
+	    totalRequests: number;
+	    activeSessions: number;
+	    totalInputTokens: number;
+	    totalOutputTokens: number;
+	    totalCacheWrite: number;
+	    totalCacheRead: number;
+	    totalTokens: number;
+	    peakInputTokens: number;
+	    peakOutputTokens: number;
+	    peakContextTokens: number;
+	    avgCacheHitRate: number;
+	    avgSpeedTokensPerS: number;
+	    totalCostUsd: number;
+	    totalSavedCostUsd: number;
+	    dailyBudgetUsd: number;
+	    inputSparkline: SparkPoint[];
+	    outputSparkline: SparkPoint[];
+	    modelDistributions: ModelBreakdown[];
+	    recentModels: string[];
+	    recentRequests: RequestRecord[];
+	    dataSources: DataSourceStatus[];
+	    lastUpdatedUnix: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rangeKey = source["rangeKey"];
+	        this.watchActive = source["watchActive"];
+	        this.uptimeSeconds = source["uptimeSeconds"];
+	        this.totalRequests = source["totalRequests"];
+	        this.activeSessions = source["activeSessions"];
+	        this.totalInputTokens = source["totalInputTokens"];
+	        this.totalOutputTokens = source["totalOutputTokens"];
+	        this.totalCacheWrite = source["totalCacheWrite"];
+	        this.totalCacheRead = source["totalCacheRead"];
+	        this.totalTokens = source["totalTokens"];
+	        this.peakInputTokens = source["peakInputTokens"];
+	        this.peakOutputTokens = source["peakOutputTokens"];
+	        this.peakContextTokens = source["peakContextTokens"];
+	        this.avgCacheHitRate = source["avgCacheHitRate"];
+	        this.avgSpeedTokensPerS = source["avgSpeedTokensPerS"];
+	        this.totalCostUsd = source["totalCostUsd"];
+	        this.totalSavedCostUsd = source["totalSavedCostUsd"];
+	        this.dailyBudgetUsd = source["dailyBudgetUsd"];
+	        this.inputSparkline = this.convertValues(source["inputSparkline"], SparkPoint);
+	        this.outputSparkline = this.convertValues(source["outputSparkline"], SparkPoint);
+	        this.modelDistributions = this.convertValues(source["modelDistributions"], ModelBreakdown);
+	        this.recentModels = source["recentModels"];
+	        this.recentRequests = this.convertValues(source["recentRequests"], RequestRecord);
+	        this.dataSources = this.convertValues(source["dataSources"], DataSourceStatus);
+	        this.lastUpdatedUnix = source["lastUpdatedUnix"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
 	export class RequestListResult {
 	    items: RequestRecord[];
 	    total: number;

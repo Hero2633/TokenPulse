@@ -56,6 +56,7 @@ export async function getDashboardStats(rangeKey: RangeKey): Promise<DashboardSt
       totalTokens: 0,
       peakInputTokens: 0,
       peakOutputTokens: 0,
+      peakContextTokens: 0,
       avgCacheHitRate: 0,
       avgSpeedTokensPerS: 0,
       totalCostUsd: 0,
@@ -65,6 +66,7 @@ export async function getDashboardStats(rangeKey: RangeKey): Promise<DashboardSt
       outputSparkline: [],
       modelDistributions: [],
       recentModels: [],
+      recentRequests: [],
       dataSources: [],
       lastUpdatedUnix: Date.now(),
     };

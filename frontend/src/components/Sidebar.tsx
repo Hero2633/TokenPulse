@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Activity,
   ArrowUpDown,
@@ -15,6 +16,7 @@ interface SidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   totalRequests: number;
+  watchActive: boolean;
 }
 
 const navItems: Array<{
@@ -22,41 +24,41 @@ const navItems: Array<{
   label: string;
   icon: typeof LayoutGrid;
 }> = [
-  { id: 'dashboard', label: '仪表盘', icon: LayoutGrid },
+  { id: 'dashboard', label: '概览', icon: LayoutGrid },
   { id: 'requests', label: '请求日志', icon: ArrowUpDown },
   { id: 'sessions', label: '会话分析', icon: MessageSquareText },
   { id: 'pricing', label: '模型定价', icon: Coins },
   { id: 'sources', label: '数据源', icon: Database },
 ];
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   activePage,
   onSelectPage,
   collapsed,
   onToggleCollapse,
   totalRequests,
+  watchActive,
 }: SidebarProps) {
   return (
     <aside
       style={{ backgroundColor: 'var(--tp-sidebar-bg)' }}
-      className={`h-full shrink-0 flex flex-col transition-all duration-200 border-r border-[var(--tp-divider)] ${
-        collapsed ? 'w-[68px]' : 'w-[208px]'
+      className={`h-full shrink-0 flex flex-col border-r border-[var(--tp-divider)] transition-[width] duration-150 ease-out ${
+        collapsed ? 'w-[68px]' : 'w-[204px]'
       }`}
     >
-      {/* 顶部栏：可拖拽 + 折叠按钮，贴合 FlClash 左上角风格 */}
       <div className="wails-drag h-14 px-3.5 flex items-center justify-between shrink-0">
         <button
           type="button"
           onClick={onToggleCollapse}
           title={collapsed ? '展开侧边栏' : '收起侧边栏'}
-          className="wails-no-drag w-9 h-9 rounded-xl flex items-center justify-center text-[var(--tp-text-secondary)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+          className="wails-no-drag w-9 h-9 rounded-xl flex items-center justify-center text-[var(--tp-text-secondary)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
         >
           <PanelLeft className="w-[18px] h-[18px]" />
         </button>
 
         {!collapsed && (
-          <div className="flex items-center gap-1.5 pr-1">
-            <span className="w-6 h-6 rounded-lg bg-[var(--tp-accent)] text-white flex items-center justify-center shadow-sm">
+          <div className="flex items-center gap-2 pr-1">
+            <span className="w-6 h-6 rounded-lg bg-[var(--tp-accent)] text-white flex items-center justify-center">
               <Activity className="w-3.5 h-3.5" />
             </span>
             <span className="text-[14px] font-semibold tracking-tight text-[var(--tp-text-primary)]">
@@ -66,7 +68,6 @@ export function Sidebar({
         )}
       </div>
 
-      {/* 导航菜单 */}
       <nav className="flex-1 px-2.5 py-1 space-y-1">
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -80,24 +81,19 @@ export function Sidebar({
               style={{
                 backgroundColor: active ? 'var(--tp-nav-active-bg)' : 'transparent',
               }}
-              className={`relative w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] transition-all cursor-pointer ${
+              className={`relative w-full h-10.5 px-3 rounded-xl flex items-center gap-3 text-[13.5px] transition-colors cursor-pointer ${
                 active
                   ? 'font-semibold text-[var(--tp-text-primary)]'
                   : 'font-medium text-[var(--tp-text-secondary)] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-[var(--tp-text-primary)]'
               }`}
             >
-              {/* FlClash 标志性左侧蓝色细指示条 */}
               {active && (
                 <span
                   style={{ backgroundColor: 'var(--tp-accent)' }}
                   className="absolute left-0 top-1/2 -translate-y-1/2 w-[3.5px] h-5 rounded-r-full"
                 />
               )}
-              <Icon
-                className={`w-[18px] h-[18px] shrink-0 ${
-                  active ? 'text-[var(--tp-text-primary)]' : 'text-[var(--tp-text-secondary)]'
-                }`}
-              />
+              <Icon className="w-[17px] h-[17px] shrink-0" />
               {!collapsed && (
                 <>
                   <span className="truncate">{item.label}</span>
@@ -113,22 +109,18 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* 底部合规标识徽章 */}
-      {!collapsed && (
-        <div className="p-3.5">
-          <div className="rounded-2xl px-3 py-2.5 bg-white/60 dark:bg-white/[0.04] border border-[var(--tp-divider)]">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="text-[12px] font-medium text-[var(--tp-text-primary)]">
-                本地只读合规
-              </span>
-            </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[var(--tp-text-muted)]">
-              不代理网络 · 不读取凭证 · 不留存对话正文
-            </p>
-          </div>
+      {/* 极简底部状态标识 */}
+      <div className="px-3.5 py-3 flex items-center justify-between text-[11.5px] text-[var(--tp-text-muted)]">
+        <div className="flex items-center gap-2">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              watchActive ? 'bg-emerald-500 animate-pulse-dot' : 'bg-slate-400'
+            }`}
+          />
+          {!collapsed && <span>{watchActive ? '实时监听中' : '监听已暂停'}</span>}
         </div>
-      )}
+        {!collapsed && <span className="font-mono text-[10.5px]">v0.1</span>}
+      </div>
     </aside>
   );
-}
+});

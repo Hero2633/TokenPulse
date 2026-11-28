@@ -226,6 +226,9 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		if r.OutputTokens > stats.PeakOutputTokens {
 			stats.PeakOutputTokens = r.OutputTokens
 		}
+		if ctxSize := r.InputTokens + r.CacheRead; ctxSize > stats.PeakContextTokens {
+			stats.PeakContextTokens = ctxSize
+		}
 		if r.TokensPerSec != nil && *r.TokensPerSec > 0 {
 			speedSum += *r.TokensPerSec
 			speedCount++
@@ -276,8 +279,19 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		return stats.ModelDistributions[i].TotalTokens > stats.ModelDistributions[j].TotalTokens
 	})
 
-	// 构造仪表盘右上两张微折线图数据（取按时间升序的最近 24 条请求或聚合桶）
+	// 构造仪表盘趋势曲线数据（取按时间升序的最近 20 条请求）
 	stats.InputSparkline, stats.OutputSparkline = buildSparklines(filtered)
+
+	// 附带最新 6 条请求，供仪表盘直接呈现实时请求流
+	recentCount := len(filtered)
+	if recentCount > 6 {
+		recentCount = 6
+	}
+	if recentCount > 0 {
+		stats.RecentRequests = append([]model.RequestRecord(nil), filtered[:recentCount]...)
+	} else {
+		stats.RecentRequests = []model.RequestRecord{}
+	}
 
 	// 构造数据源健康状态（Antigravity 已接入，Codex / Claude Code 预留并检测本地目录存在性）
 	stats.DataSources = s.buildDataSourceStatusesLocked(len(allRecs))

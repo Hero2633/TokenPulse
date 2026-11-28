@@ -88,6 +88,7 @@ export interface DashboardStats {
   totalTokens: number;
   peakInputTokens: number;
   peakOutputTokens: number;
+  peakContextTokens: number;
   avgCacheHitRate: number;
   avgSpeedTokensPerS: number;
   totalCostUsd: number;
@@ -97,6 +98,7 @@ export interface DashboardStats {
   outputSparkline: SparkPoint[];
   modelDistributions: ModelBreakdown[];
   recentModels: string[];
+  recentRequests: RequestRecord[];
   dataSources: DataSourceStatus[];
   lastUpdatedUnix: number;
 }

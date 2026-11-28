@@ -1,5 +1,5 @@
-import { Layers, Sparkles } from 'lucide-react';
-import { memo, useEffect, useState } from 'react';
+import { Check, ChevronDown, Copy, Layers, Sparkles } from 'lucide-react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { AgentIcon } from '../components/AgentIcon';
 import { getSessions } from '../lib/bridge';
 import {
@@ -17,12 +17,21 @@ interface SessionsPageProps {
   refreshTick: number;
 }
 
+function displaySessionTitle(s: SessionSummary): string {
+  const t = s.sessionTitle?.trim();
+  if (t) return t;
+  return `未命名会话 · ${shortSessionId(s.sessionId)}`;
+}
+
 export const SessionsPage = memo(function SessionsPage({
   rangeKey,
   refreshTick,
 }: SessionsPageProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
+  const [agentFilter, setAgentFilter] = useState<string>('');
+  const [collapsedAgents, setCollapsedAgents] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -38,74 +47,189 @@ export const SessionsPage = memo(function SessionsPage({
     };
   }, [rangeKey, refreshTick, selectedId]);
 
-  const active = sessions.find((s) => s.sessionId === selectedId) ?? sessions[0] ?? null;
+  const allAgents = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of sessions) {
+      const key = s.agent || '其他';
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
+  }, [sessions]);
+
+  // 按 Agent 工具分组（组内保持按最近活跃时间倒序）
+  const groupedSessions = useMemo(() => {
+    const groups = new Map<
+      string,
+      { agent: string; items: SessionSummary[]; totalCost: number }
+    >();
+    for (const s of sessions) {
+      const ag = s.agent || '其他';
+      if (agentFilter && ag !== agentFilter) continue;
+      let g = groups.get(ag);
+      if (!g) {
+        g = { agent: ag, items: [], totalCost: 0 };
+        groups.set(ag, g);
+      }
+      g.items.push(s);
+      g.totalCost += s.totalCostUsd;
+    }
+    return Array.from(groups.values());
+  }, [sessions, agentFilter]);
+
+  const visibleFlat = useMemo(
+    () => groupedSessions.flatMap((g) => g.items),
+    [groupedSessions],
+  );
+
+  const active =
+    visibleFlat.find((s) => s.sessionId === selectedId) ?? visibleFlat[0] ?? null;
   const maxCtx = active
     ? Math.max(...active.steps.map((s) => s.contextTotal), 1)
     : 1;
   const activeHitStyle = active ? getCacheHitStyle(active.avgCacheHitRate) : null;
 
+  const toggleGroup = (agent: string) => {
+    setCollapsedAgents((prev) => ({ ...prev, [agent]: !prev[agent] }));
+  };
+
+  const handleCopyId = (id: string) => {
+    void navigator.clipboard?.writeText(id);
+    setCopiedId(true);
+    window.setTimeout(() => setCopiedId(false), 1500);
+  };
+
   return (
     <div className="h-full flex flex-col px-7 pb-6 pt-1 gap-4 overflow-hidden">
-      <div className="flex items-center justify-between shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div>
           <h1 className="text-[23px] font-semibold tracking-tight text-[var(--tp-text-primary)]">
             会话分析
           </h1>
           <p className="text-[12px] text-[var(--tp-text-muted)] mt-0.5">
-            追踪单次对话的上下文窗口增长与缓存命中轨迹
+            按 Agent 分组管理对话，追踪上下文窗口增长与缓存命中轨迹
           </p>
         </div>
-        <span className="px-3 py-1 rounded-full text-[12px] font-semibold bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[var(--tp-text-secondary)] tabular-nums">
-          共 {sessions.length} 个会话
-        </span>
+
+        {/* Agent 快速筛选胶囊 */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setAgentFilter('')}
+            style={!agentFilter ? { backgroundColor: 'var(--tp-accent)' } : undefined}
+            className={`h-8 px-3 rounded-xl text-[12px] font-medium transition-colors cursor-pointer ${
+              !agentFilter
+                ? 'text-white'
+                : 'bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)]'
+            }`}
+          >
+            全部 ({sessions.length})
+          </button>
+          {allAgents.map((a) => {
+            const selected = agentFilter === a.name;
+            return (
+              <button
+                key={a.name}
+                type="button"
+                onClick={() => setAgentFilter(selected ? '' : a.name)}
+                style={selected ? { backgroundColor: 'var(--tp-accent)' } : undefined}
+                className={`h-8 px-3 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  selected
+                    ? 'text-white'
+                    : 'bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)]'
+                }`}
+              >
+                <AgentIcon agent={a.name} size={14} />
+                <span>{a.name}</span>
+                <span className={`tabular-nums ${selected ? 'text-white/80' : 'text-[var(--tp-text-muted)]'}`}>
+                  {a.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="flex-1 min-h-0 grid grid-cols-12 gap-4">
+        {/* 左侧：按 Agent 分组的会话列表 */}
         <div className="bento-card col-span-12 lg:col-span-4 flex flex-col overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--tp-divider)] text-[13px] font-semibold text-[var(--tp-text-primary)]">
-            近期会话
-          </div>
-          <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-            {sessions.map((s) => {
-              const isSelected = active?.sessionId === s.sessionId;
-              const hit = getCacheHitStyle(s.avgCacheHitRate);
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
+            {groupedSessions.map((group) => {
+              const collapsed = Boolean(collapsedAgents[group.agent]);
               return (
-                <button
-                  key={s.sessionId}
-                  type="button"
-                  onClick={() => setSelectedId(s.sessionId)}
-                  className={`w-full text-left p-3 rounded-2xl transition-colors cursor-pointer border ${
-                    isSelected
-                      ? 'bg-[var(--tp-accent-soft)] border-[var(--tp-accent)]/30'
-                      : 'bg-transparent border-transparent hover:bg-[var(--tp-surface-subtle)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[12.5px] font-semibold text-[var(--tp-text-primary)]">
-                      <AgentIcon agent={s.agent} size={15} />
-                      {shortSessionId(s.sessionId)}
+                <div key={group.agent} className="space-y-1.5">
+                  {/* Agent 分组头 */}
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.agent)}
+                    className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between text-[12px] font-semibold text-[var(--tp-text-secondary)] hover:bg-[var(--tp-surface-subtle)] transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                          collapsed ? '-rotate-90' : ''
+                        }`}
+                      />
+                      <AgentIcon agent={group.agent} size={15} />
+                      <span className="text-[var(--tp-text-primary)]">{group.agent}</span>
+                      <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-[var(--tp-surface-subtle)] text-[var(--tp-text-muted)] tabular-nums">
+                        {group.items.length}
+                      </span>
                     </span>
-                    <span className="text-[12px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {formatCost(s.totalCostUsd)}
+                    <span className="text-[11.5px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {formatCost(group.totalCost)}
                     </span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-[11.5px] text-[var(--tp-text-secondary)]">
-                    <span className="truncate font-mono">{s.primaryModel || '—'}</span>
-                    <span className="tabular-nums shrink-0">{s.requestCount} 步</span>
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums">
-                    <span className="text-[var(--tp-text-muted)]">
-                      峰值 {formatTokensCompact(s.peakContextTokens)}
-                    </span>
-                    <span className={`font-semibold ${hit.textClass}`}>
-                      命中 {formatPercent(s.avgCacheHitRate)}
-                    </span>
-                  </div>
-                </button>
+                  </button>
+
+                  {!collapsed && (
+                    <div className="space-y-1.5 pl-1">
+                      {group.items.map((s) => {
+                        const isSelected = active?.sessionId === s.sessionId;
+                        const hit = getCacheHitStyle(s.avgCacheHitRate);
+                        const title = displaySessionTitle(s);
+                        return (
+                          <button
+                            key={s.sessionId}
+                            type="button"
+                            onClick={() => setSelectedId(s.sessionId)}
+                            className={`w-full text-left p-3 rounded-2xl transition-colors cursor-pointer border ${
+                              isSelected
+                                ? 'bg-[var(--tp-accent-soft)] border-[var(--tp-accent)]/30'
+                                : 'bg-transparent border-transparent hover:bg-[var(--tp-surface-subtle)]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span
+                                title={title}
+                                className="text-[13.5px] font-semibold text-[var(--tp-text-primary)] leading-snug line-clamp-1"
+                              >
+                                {title}
+                              </span>
+                              <span className="text-[12px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                                {formatCost(s.totalCostUsd)}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between text-[11.5px] text-[var(--tp-text-secondary)]">
+                              <span className="truncate font-mono">{s.primaryModel || '—'}</span>
+                              <span className="tabular-nums shrink-0">{s.requestCount} 步</span>
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums">
+                              <span className="text-[var(--tp-text-muted)]">
+                                峰值 {formatTokensCompact(s.peakContextTokens)}
+                              </span>
+                              <span className={`font-semibold ${hit.textClass}`}>
+                                命中 {formatPercent(s.avgCacheHitRate)}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
 
-            {sessions.length === 0 && (
+            {groupedSessions.length === 0 && (
               <div className="py-16 text-center text-[13px] text-[var(--tp-text-muted)]">
                 暂无会话记录
               </div>
@@ -113,23 +237,51 @@ export const SessionsPage = memo(function SessionsPage({
           </div>
         </div>
 
+        {/* 右侧：选中会话详情与上下文增长轨 */}
         <div className="bento-card col-span-12 lg:col-span-8 flex flex-col overflow-hidden p-5 gap-4">
           {active && activeHitStyle ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--tp-divider)]">
-                <div className="flex items-center gap-2.5">
-                  <AgentIcon agent={active.agent} size={22} />
-                  <div>
-                    <div className="font-mono text-[14px] font-semibold text-[var(--tp-text-primary)] select-text">
-                      {active.sessionId}
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-2xl bg-[var(--tp-surface-subtle)] flex items-center justify-center shrink-0">
+                    <AgentIcon agent={active.agent} size={22} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[16px] font-semibold text-[var(--tp-text-primary)] truncate">
+                        {displaySessionTitle(active)}
+                      </h2>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--tp-surface-subtle)] text-[var(--tp-text-secondary)] shrink-0">
+                        {active.agent}
+                      </span>
                     </div>
-                    <div className="mt-0.5 text-[12px] text-[var(--tp-text-muted)] tabular-nums">
-                      最近活跃：{formatDateTime(active.lastTime)} · 共 {active.requestCount} 次请求
+                    <div className="mt-0.5 flex items-center gap-2 text-[12px] text-[var(--tp-text-muted)] tabular-nums">
+                      <span>最近活跃：{formatDateTime(active.lastTime)}</span>
+                      <span>·</span>
+                      <span>共 {active.requestCount} 次请求</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyId(active.sessionId)}
+                        title={`复制会话 ID：${active.sessionId}`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-[var(--tp-surface-subtle)] hover:text-[var(--tp-text-primary)] transition-colors cursor-pointer"
+                      >
+                        {copiedId ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-500" />
+                            <span className="text-[11px] text-emerald-500">已复制 ID</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span className="text-[11px]">ID</span>
+                          </>
+                        )}
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4 text-right tabular-nums">
+                <div className="flex items-center gap-4 text-right tabular-nums shrink-0">
                   <div>
                     <div className="text-[11px] text-[var(--tp-text-muted)]">峰值上下文</div>
                     <div className="text-[16px] font-bold text-[var(--tp-text-primary)]">

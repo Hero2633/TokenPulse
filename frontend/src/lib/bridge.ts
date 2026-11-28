@@ -29,7 +29,12 @@ declare global {
       };
     };
     runtime?: {
-      EventsOn(eventName: string, callback: (...data: unknown[]) => void): () => void;
+      EventsOnMultiple?(
+        eventName: string,
+        callback: (...data: unknown[]) => void,
+        maxCallbacks: number,
+      ): () => void;
+      EventsOn?(eventName: string, callback: (...data: unknown[]) => void): () => void;
     };
   }
 }
@@ -143,6 +148,10 @@ export async function windowClose(): Promise<void> {
 }
 
 export function onDataUpdated(handler: () => void): () => void {
+  // Wails v2 运行时原生暴露 window.runtime.EventsOnMultiple(eventName, cb, -1)
+  if (window.runtime?.EventsOnMultiple) {
+    return window.runtime.EventsOnMultiple('tokenpulse:updated', handler, -1);
+  }
   if (window.runtime?.EventsOn) {
     return window.runtime.EventsOn('tokenpulse:updated', handler);
   }

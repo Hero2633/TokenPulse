@@ -1,10 +1,11 @@
-import { ChevronLeft, ChevronRight, HelpCircle, RefreshCw, Search } from 'lucide-react';
-import { memo, useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, HelpCircle, Search } from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentIcon } from '../components/AgentIcon';
 import {
   ColumnPicker,
   getDefaultVisibleColumns,
 } from '../components/ColumnPicker';
+import { ModernSelect, type SelectOption } from '../components/ModernSelect';
 import { RequestDrawer } from '../components/RequestDrawer';
 import { queryRequests } from '../lib/bridge';
 import {
@@ -23,7 +24,7 @@ interface RequestsPageProps {
   rangeKey: RangeKey;
   onRangeChange: (r: RangeKey) => void;
   refreshTick: number;
-  onForceRefresh: () => void;
+  watchActive: boolean;
 }
 
 const PAGE_SIZE = 50;
@@ -39,10 +40,11 @@ export const RequestsPage = memo(function RequestsPage({
   rangeKey,
   onRangeChange,
   refreshTick,
-  onForceRefresh,
+  watchActive,
 }: RequestsPageProps) {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [selectedAgent, setSelectedAgent] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<RequestListResult>({
@@ -62,8 +64,11 @@ export const RequestsPage = memo(function RequestsPage({
     return getDefaultVisibleColumns();
   });
   const [activeRecord, setActiveRecord] = useState<RequestRecord | null>(null);
+  const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const initializedRef = useRef(false);
 
-  // 搜索防抖 150ms，避免每次按键触发跨进程 IPC 重渲染
+  // 搜索防抖 150ms
   useEffect(() => {
     const id = window.setTimeout(() => {
       setDebouncedSearch(searchInput);
@@ -74,7 +79,7 @@ export const RequestsPage = memo(function RequestsPage({
 
   useEffect(() => {
     setPage(0);
-  }, [rangeKey, selectedModel]);
+  }, [rangeKey, selectedAgent, selectedModel]);
 
   const handleColsChange = (next: Record<string, boolean>) => {
     setVisibleCols(next);
@@ -89,18 +94,61 @@ export const RequestsPage = memo(function RequestsPage({
     let alive = true;
     void queryRequests({
       rangeKey,
-      agent: '',
+      agent: selectedAgent,
       model: selectedModel,
       search: debouncedSearch,
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
     }).then((res) => {
-      if (alive) setResult(res);
+      if (!alive) return;
+      // 实时到达的新记录自动短暂柔和提示（仅在首次加载完成后生效）
+      if (initializedRef.current) {
+        const newlyAdded: string[] = [];
+        for (const item of res.items) {
+          if (!seenIdsRef.current.has(item.id)) {
+            newlyAdded.push(item.id);
+          }
+        }
+        if (newlyAdded.length > 0) {
+          setFreshIds(new Set(newlyAdded));
+          window.setTimeout(() => setFreshIds(new Set()), 1800);
+        }
+      } else {
+        initializedRef.current = true;
+      }
+      for (const item of res.items) {
+        seenIdsRef.current.add(item.id);
+      }
+      setResult(res);
     });
     return () => {
       alive = false;
     };
-  }, [rangeKey, selectedModel, debouncedSearch, page, refreshTick]);
+  }, [rangeKey, selectedAgent, selectedModel, debouncedSearch, page, refreshTick]);
+
+  const agentOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [
+      { value: '', label: `全部 Agent (${result.agents.length})` },
+    ];
+    for (const a of result.agents) {
+      opts.push({
+        value: a,
+        label: a,
+        icon: <AgentIcon agent={a} size={15} />,
+      });
+    }
+    return opts;
+  }, [result.agents]);
+
+  const modelOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [
+      { value: '', label: `全部模型 (${result.models.length})` },
+    ];
+    for (const m of result.models) {
+      opts.push({ value: m, label: m });
+    }
+    return opts;
+  }, [result.models]);
 
   const show = (k: string) => Boolean(visibleCols[k]);
   const totalPages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
@@ -114,6 +162,14 @@ export const RequestsPage = memo(function RequestsPage({
           </h1>
           <span className="px-2.5 py-0.5 rounded-full text-[12px] font-semibold bg-[var(--tp-accent-soft)] text-[var(--tp-accent)] tabular-nums">
             {result.total}
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[var(--tp-text-secondary)]">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                watchActive ? 'bg-emerald-500 animate-pulse-dot' : 'bg-slate-400'
+              }`}
+            />
+            {watchActive ? '实时自动同步' : '已暂停同步'}
           </span>
         </div>
 
@@ -139,18 +195,21 @@ export const RequestsPage = memo(function RequestsPage({
             })}
           </div>
 
-          <select
+          {result.agents.length > 1 && (
+            <ModernSelect
+              value={selectedAgent}
+              options={agentOptions}
+              onChange={setSelectedAgent}
+              minWidthClass="min-w-[144px]"
+            />
+          )}
+
+          <ModernSelect
             value={selectedModel}
-            onChange={(e) => setSelectedModel(e.target.value)}
-            className="h-9 px-3 rounded-xl border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[13px] text-[var(--tp-text-primary)] outline-none cursor-pointer"
-          >
-            <option value="">全部模型 ({result.models.length})</option>
-            {result.models.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+            options={modelOptions}
+            onChange={setSelectedModel}
+            minWidthClass="min-w-[168px]"
+          />
 
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[var(--tp-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -164,15 +223,6 @@ export const RequestsPage = memo(function RequestsPage({
           </div>
 
           <ColumnPicker visibleCols={visibleCols} onChange={handleColsChange} />
-
-          <button
-            type="button"
-            onClick={onForceRefresh}
-            title="立即刷新"
-            className="w-9 h-9 rounded-xl border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)] flex items-center justify-center cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
         </div>
       </div>
 
@@ -221,11 +271,16 @@ export const RequestsPage = memo(function RequestsPage({
             <tbody className="divide-y divide-[var(--tp-divider)] text-[13px]">
               {result.items.map((r) => {
                 const hit = getCacheHitStyle(r.cacheHitRate);
+                const isFresh = freshIds.has(r.id);
                 return (
                   <tr
                     key={r.id}
                     onClick={() => setActiveRecord(r)}
-                    className="hover:bg-[var(--tp-surface-subtle)]/75 transition-colors cursor-pointer"
+                    className={`transition-colors duration-300 cursor-pointer ${
+                      isFresh
+                        ? 'bg-[var(--tp-accent-soft)]/70 hover:bg-[var(--tp-accent-soft)]'
+                        : 'hover:bg-[var(--tp-surface-subtle)]/75'
+                    }`}
                   >
                     {show('time') && (
                       <td className="py-3 pl-5 pr-3 text-[var(--tp-text-secondary)] tabular-nums">
@@ -364,7 +419,6 @@ export const RequestsPage = memo(function RequestsPage({
           </table>
         </div>
 
-        {/* 轻量化分页底栏，确保高帧率滚动 */}
         {result.total > PAGE_SIZE && (
           <div className="px-5 py-2.5 border-t border-[var(--tp-divider)] flex items-center justify-between text-[12px] text-[var(--tp-text-secondary)] tabular-nums">
             <span>

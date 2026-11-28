@@ -28,6 +28,7 @@ type RequestRecord struct {
 	Status          string   `json:"status"`          // 状态：success / running / error / unknown
 	RawStatus       string   `json:"rawStatus"`       // 日志原始状态字符串
 	SessionID       string   `json:"sessionId"`       // 会话唯一 ID
+	SessionTitle    string   `json:"sessionTitle"`    // 会话可读名称（来自 annotations 标题）
 	StepIndex       int      `json:"stepIndex"`       // 会话内步序
 	HasThinking     bool     `json:"hasThinking"`     // 是否包含思考过程（不存内容）
 	ThinkingChars   int      `json:"thinkingChars"`   // 思考字符数（仅统计长度）
@@ -131,6 +132,7 @@ type SessionStepPoint struct {
 // SessionSummary 汇总单个会话的消耗全貌。
 type SessionSummary struct {
 	SessionID         string             `json:"sessionId"`
+	SessionTitle      string             `json:"sessionTitle"`
 	Agent             string             `json:"agent"`
 	StartTime         int64              `json:"startTime"`
 	LastTime          int64              `json:"lastTime"`

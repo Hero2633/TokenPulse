@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -237,4 +238,64 @@ func normalizeStatus(raw string) string {
 		}
 		return "unknown"
 	}
+}
+
+// AntigravityAnnotationsDir 返回与 brain 目录同级的 annotations 目录路径。
+func AntigravityAnnotationsDir(brainDir string) string {
+	if strings.TrimSpace(brainDir) == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(filepath.Clean(brainDir)), "annotations")
+}
+
+// ReadAntigravitySessionTitle 以只读方式从 annotations/<sessionID>.pbtxt 解析会话标题。
+// 示例格式：title:"AI工具Token监控软件方案评估"  last_user_view_time:{...}
+func ReadAntigravitySessionTitle(brainDir, sessionID string) string {
+	annDir := AntigravityAnnotationsDir(brainDir)
+	if annDir == "" || sessionID == "" {
+		return ""
+	}
+	pbtxtPath := filepath.Join(annDir, sessionID+".pbtxt")
+	data, err := os.ReadFile(pbtxtPath)
+	if err != nil {
+		return ""
+	}
+	return ParsePbtxtTitle(string(data))
+}
+
+// ParsePbtxtTitle 从 protobuf 文本格式中安全提取 title:"..." 字符串值。
+func ParsePbtxtTitle(content string) string {
+	idx := strings.Index(content, "title:")
+	if idx < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(content[idx+len("title:"):])
+	if len(rest) == 0 || rest[0] != '"' {
+		return ""
+	}
+	// 查找成对结束双引号（正确跳过 \" 与 \\ 转义）
+	escaped := false
+	endIdx := -1
+	for i := 1; i < len(rest); i++ {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if rest[i] == '\\' {
+			escaped = true
+			continue
+		}
+		if rest[i] == '"' {
+			endIdx = i
+			break
+		}
+	}
+	if endIdx < 1 {
+		return ""
+	}
+	quoted := rest[:endIdx+1]
+	if unquoted, err := strconv.Unquote(quoted); err == nil {
+		return strings.TrimSpace(unquoted)
+	}
+	return strings.TrimSpace(rest[1:endIdx])
 }

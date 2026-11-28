@@ -25,19 +25,21 @@ type Store struct {
 	fileModTimes  map[string]time.Time
 	fileSizes     map[string]int64
 	sessionRecs   map[string][]model.RequestRecord // sessionID -> records
+	sessionTitles map[string]string                // sessionID -> human readable title
 	liveObserved  map[string]map[int]time.Time     // sessionID -> stepIndex -> observedAt
 }
 
 // New 创建并初始化 Store。
 func New(cfg model.AppConfig) *Store {
 	return &Store{
-		startedAt:    time.Now(),
-		config:       cfg,
-		watchActive:  cfg.WatchEnabled,
-		fileModTimes: make(map[string]time.Time),
-		fileSizes:    make(map[string]int64),
-		sessionRecs:  make(map[string][]model.RequestRecord),
-		liveObserved: make(map[string]map[int]time.Time),
+		startedAt:     time.Now(),
+		config:        cfg,
+		watchActive:   cfg.WatchEnabled,
+		fileModTimes:  make(map[string]time.Time),
+		fileSizes:     make(map[string]int64),
+		sessionRecs:   make(map[string][]model.RequestRecord),
+		sessionTitles: make(map[string]string),
+		liveObserved:  make(map[string]map[int]time.Time),
 	}
 }
 
@@ -79,6 +81,7 @@ func (s *Store) UpdateConfig(cfg model.AppConfig) error {
 		s.fileModTimes = make(map[string]time.Time)
 		s.fileSizes = make(map[string]int64)
 		s.sessionRecs = make(map[string][]model.RequestRecord)
+		s.sessionTitles = make(map[string]string)
 	}
 	s.mu.Unlock()
 
@@ -123,6 +126,9 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 	now := time.Now()
 
 	for sessionID, path := range files {
+		// 同步检查会话标题（annotations/<sessionID>.pbtxt），支持重命名后实时反映
+		title := parser.ReadAntigravitySessionTitle(brainDir, sessionID)
+
 		info, statErr := os.Stat(path)
 		if statErr != nil {
 			continue
@@ -131,6 +137,7 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 		s.mu.RLock()
 		prevSize, seenSize := s.fileSizes[path]
 		prevMod, seenMod := s.fileModTimes[path]
+		prevTitle := s.sessionTitles[sessionID]
 		existingSteps := make(map[int]bool)
 		for _, r := range s.sessionRecs[sessionID] {
 			existingSteps[r.StepIndex] = true
@@ -140,6 +147,20 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 			obsCopy[k] = v
 		}
 		s.mu.RUnlock()
+
+		titleChanged := title != "" && title != prevTitle
+		if titleChanged {
+			s.mu.Lock()
+			s.sessionTitles[sessionID] = title
+			if recs, ok := s.sessionRecs[sessionID]; ok {
+				for i := range recs {
+					recs[i].SessionTitle = title
+				}
+				s.sessionRecs[sessionID] = recs
+			}
+			s.mu.Unlock()
+			changed = true
+		}
 
 		if seenSize && seenMod && prevSize == info.Size() && prevMod.Equal(info.ModTime()) {
 			continue
@@ -169,9 +190,18 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 			}
 		}
 
+		if title != "" {
+			for i := range recs {
+				recs[i].SessionTitle = title
+			}
+		}
+
 		s.mu.Lock()
 		s.fileSizes[path] = info.Size()
 		s.fileModTimes[path] = info.ModTime()
+		if title != "" {
+			s.sessionTitles[sessionID] = title
+		}
 		s.sessionRecs[sessionID] = recs
 		if len(obsCopy) > 0 {
 			s.liveObserved[sessionID] = obsCopy
@@ -328,8 +358,8 @@ func (s *Store) QueryRequests(q model.RequestQuery) model.RequestListResult {
 			continue
 		}
 		if searchLower != "" {
-			haystack := strings.ToLower(fmt.Sprintf("%s %s %s %s %s",
-				r.ActualModel, r.SentModel, r.SessionID, r.Agent, strings.Join(r.ToolNames, " ")))
+			haystack := strings.ToLower(fmt.Sprintf("%s %s %s %s %s %s",
+				r.ActualModel, r.SentModel, r.SessionTitle, r.SessionID, r.Agent, strings.Join(r.ToolNames, " ")))
 			if !strings.Contains(haystack, searchLower) {
 				continue
 			}
@@ -399,6 +429,7 @@ func (s *Store) GetSessions(rangeKey string) []model.SessionSummary {
 
 		summary := model.SessionSummary{
 			SessionID:    sid,
+			SessionTitle: s.sessionTitles[sid],
 			Agent:        recs[0].Agent,
 			StartTime:    recs[0].Timestamp,
 			LastTime:     recs[len(recs)-1].Timestamp,

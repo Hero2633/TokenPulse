@@ -179,10 +179,13 @@ export function RequestDrawer({ record, onClose }: RequestDrawerProps) {
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-[12px]">
-              <span className="text-[var(--tp-text-secondary)]">会话 ID</span>
-              <span className="font-mono text-[11px] text-[var(--tp-text-muted)] select-text">
-                {record.sessionId}
+            <div className="flex items-center justify-between gap-3 text-[12px]">
+              <span className="text-[var(--tp-text-secondary)] shrink-0">所属会话</span>
+              <span
+                title={record.sessionId}
+                className="text-[12.5px] font-medium text-[var(--tp-text-primary)] truncate"
+              >
+                {record.sessionTitle || record.sessionId}
               </span>
             </div>
           </div>

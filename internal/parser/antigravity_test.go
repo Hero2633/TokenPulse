@@ -73,3 +73,15 @@ func TestParseAntigravityTranscript(t *testing.T) {
 		t.Fatalf("expected positive cost and saved cost, got cost=%f saved=%f", r1.CostUSD, r1.SavedCostUSD)
 	}
 }
+
+func TestParsePbtxtTitle(t *testing.T) {
+	raw := `title:"AI工具Token监控软件方案评估"  last_user_view_time:{seconds:1795856505  nanos:199000000}`
+	if got := ParsePbtxtTitle(raw); got != "AI工具Token监控软件方案评估" {
+		t.Fatalf("got %q, want %q", got, "AI工具Token监控软件方案评估")
+	}
+
+	rawEscaped := `title:"测试 \"引号\" 标题" plan_execute:true`
+	if got := ParsePbtxtTitle(rawEscaped); got != `测试 "引号" 标题` {
+		t.Fatalf("got %q, want %q", got, `测试 "引号" 标题`)
+	}
+}

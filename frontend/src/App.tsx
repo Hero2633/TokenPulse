@@ -160,7 +160,7 @@ export function App() {
               rangeKey={rangeKey}
               onRangeChange={setRangeKey}
               refreshTick={refreshTick}
-              onForceRefresh={() => void handleForceRefresh()}
+              watchActive={stats.watchActive}
             />
           )}
           {activePage === 'sessions' && (

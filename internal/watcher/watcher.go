@@ -83,6 +83,9 @@ func (w *Watcher) syncWatchDirs() {
 	}
 
 	w.addDir(fsw, cfg.AntigravityBrainDir)
+	if annDir := parser.AntigravityAnnotationsDir(cfg.AntigravityBrainDir); annDir != "" {
+		w.addDir(fsw, annDir)
+	}
 
 	files, err := parser.DiscoverAntigravityTranscripts(cfg.AntigravityBrainDir)
 	if err != nil {
@@ -105,8 +108,8 @@ func (w *Watcher) addDir(fsw *fsnotify.Watcher, dir string) {
 }
 
 func (w *Watcher) loop(ctx context.Context) {
-	// 低频 2.5 秒兜底轮询，兼顾 Windows 下嵌套新目录创建时 fsnotify 可能漏事件的情况。
-	fallbackTicker := time.NewTicker(2500 * time.Millisecond)
+	// 1.2 秒轻量兜底轮询（仅 os.Stat 检查 Size/ModTime），确保 Windows 嵌套目录写入也能秒级自动刷新。
+	fallbackTicker := time.NewTicker(1200 * time.Millisecond)
 	defer fallbackTicker.Stop()
 
 	// 防抖定时器，避免单次批量写入触发高频重复刷新。
@@ -150,7 +153,7 @@ func (w *Watcher) loop(ctx context.Context) {
 			if debounceTimer != nil {
 				debounceTimer.Stop()
 			}
-			debounceTimer = time.NewTimer(250 * time.Millisecond)
+			debounceTimer = time.NewTimer(150 * time.Millisecond)
 			debounceCh = debounceTimer.C
 
 		case <-errsCh:

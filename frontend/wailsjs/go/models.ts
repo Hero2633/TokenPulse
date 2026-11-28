@@ -116,6 +116,7 @@ export namespace model {
 	    status: string;
 	    rawStatus: string;
 	    sessionId: string;
+	    sessionTitle: string;
 	    stepIndex: number;
 	    hasThinking: boolean;
 	    thinkingChars: number;
@@ -150,6 +151,7 @@ export namespace model {
 	        this.status = source["status"];
 	        this.rawStatus = source["rawStatus"];
 	        this.sessionId = source["sessionId"];
+	        this.sessionTitle = source["sessionTitle"];
 	        this.stepIndex = source["stepIndex"];
 	        this.hasThinking = source["hasThinking"];
 	        this.thinkingChars = source["thinkingChars"];
@@ -368,6 +370,7 @@ export namespace model {
 	}
 	export class SessionSummary {
 	    sessionId: string;
+	    sessionTitle: string;
 	    agent: string;
 	    startTime: number;
 	    lastTime: number;
@@ -388,6 +391,7 @@ export namespace model {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.sessionId = source["sessionId"];
+	        this.sessionTitle = source["sessionTitle"];
 	        this.agent = source["agent"];
 	        this.startTime = source["startTime"];
 	        this.lastTime = source["lastTime"];

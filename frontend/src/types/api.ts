@@ -22,6 +22,7 @@ export interface RequestRecord {
   status: 'success' | 'running' | 'error' | 'unknown' | string;
   rawStatus: string;
   sessionId: string;
+  sessionTitle: string;
   stepIndex: number;
   hasThinking: boolean;
   thinkingChars: number;
@@ -117,6 +118,7 @@ export interface SessionStepPoint {
 
 export interface SessionSummary {
   sessionId: string;
+  sessionTitle: string;
   agent: string;
   startTime: number;
   lastTime: number;

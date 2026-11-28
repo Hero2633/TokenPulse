@@ -20,7 +20,7 @@ import (
 
 // 构建期可通过 -ldflags 注入的开源版本信息。
 var (
-	Version   = "v0.2.2"
+	Version   = "v0.2.3"
 	Commit    = "dev"
 	BuildDate = ""
 )

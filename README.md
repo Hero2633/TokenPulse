@@ -78,10 +78,10 @@ go test -v ./...
 wails dev
 
 # 4. 本地构建生产可执行文件与 Release 压缩包（输出至 packaging/bin/ 与 dist/）
-.\scripts\build-release.ps1 -Version v0.2.2
+.\scripts\build-release.ps1 -Version v0.2.3
 ```
 
-推送符合语义化版本规范的 Git 标签（例如 `git tag -a v0.2.2 -m "Release v0.2.2" && git push origin v0.2.2`）后，GitHub Actions（[`.github/workflows/release.yml`](.github/workflows/release.yml)）会自动执行测试、编译 Windows 产物、生成 `SHA256SUMS.txt` 并创建 Release。
+推送符合语义化版本规范的 Git 标签（例如 `git tag -a v0.2.3 -m "Release v0.2.3" && git push origin v0.2.3`）后，GitHub Actions（[`.github/workflows/release.yml`](.github/workflows/release.yml)）会自动执行测试、编译 Windows 产物、生成 `SHA256SUMS.txt` 并创建 Release。
 
 ---
 

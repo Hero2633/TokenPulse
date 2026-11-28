@@ -83,7 +83,7 @@ export function App() {
   const [selectedAgent, setSelectedAgent] = useState<string>('');
   const [stats, setStats] = useState<DashboardStats>(emptyStats);
   const [config, setConfig] = useState<AppConfig | null>(null);
-  const [appVersion, setAppVersion] = useState<string>('v0.2.2');
+  const [appVersion, setAppVersion] = useState<string>('v0.2.3');
   const [darkMode, setDarkMode] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 

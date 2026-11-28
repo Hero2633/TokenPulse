@@ -1,4 +1,4 @@
-﻿import { Flame } from 'lucide-react';
+import { Flame } from 'lucide-react';
 import { formatCost, formatTokensCompact } from '../lib/format';
 import type { RollingWindowStats } from '../types/api';
 
@@ -14,7 +14,7 @@ function formatAgo(unixMs: number): string {
 
 /**
  * 近 N 小时滚动窗口卡片：15 分钟活动脉冲图 + Token 构成条 + 核心 KPI。
- * 纯静态展示：不设置任何悬停提示或交互浮层。
+ * 悬停仅有柱子上浮高亮的视觉反馈，不显示任何文字提示。
  */
 export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
   const buckets = stats.buckets ?? [];
@@ -75,7 +75,7 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
               >
                 {has ? (
                   <div
-                    className={`w-full rounded-[3px] bg-gradient-to-t ${
+                    className={`w-full rounded-[3px] bg-gradient-to-t origin-bottom transition-all duration-150 ease-out hover:brightness-125 hover:-translate-y-[3px] hover:shadow-md ${
                       isPeak ? 'from-amber-500 to-orange-400' : 'from-blue-500 to-sky-400'
                     }`}
                     style={{ height: `${18 + ratio * 82}%` }}

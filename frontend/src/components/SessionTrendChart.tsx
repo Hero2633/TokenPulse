@@ -20,7 +20,7 @@ type ContextSeriesKey = 'contextTotal' | 'cacheRead' | 'inputTokens';
 
 interface SessionTrendChartProps {
   steps: SessionStepPoint[];
-  selectedStepIdx: number | null;
+  selectedRecordId: string | null;
   onSelectStep: (step: SessionStepPoint) => void;
   onClearSelection: () => void;
   onOpenStepDetail: (step: SessionStepPoint) => void;
@@ -289,7 +289,7 @@ const SessionStaticCanvas = memo(function SessionStaticCanvas({
         if (!showLabel && selectedPos !== i) return null;
         return (
           <text
-            key={`${st.stepIndex}-${i}`}
+            key={st.recordId || `${st.stepIndex}-${i}`}
             x={xs[i]}
             y={height - 5}
             textAnchor={i === 0 ? 'start' : i === steps.length - 1 ? 'end' : 'middle'}
@@ -309,18 +309,19 @@ const SessionStaticCanvas = memo(function SessionStaticCanvas({
 
 /**
  * 会话分析高密度交互折线图：
- * - 静态底图通过 React.memo 隔离，移除上百个热区节点，采用容器级 rAF 指针追踪；
- * - 鼠标滑动丝滑跟手，点击任意位置与下方步骤明细表双向联动定位。
+ * - 默认过滤子 Agent 独立小上下文步骤（避免折线图产生扎针深槽，总费用与下方明细表仍完整计入），支持一键切换对比；
+ * - 静态底图通过 React.memo 隔离，采用容器级 rAF 指针追踪，保持 60fps 丝滑交互。
  */
 export const SessionTrendChart = memo(function SessionTrendChart({
   steps,
-  selectedStepIdx,
+  selectedRecordId,
   onSelectStep,
   onClearSelection,
   onOpenStepDetail,
 }: SessionTrendChartProps) {
   const [mode, setMode] = useState<SessionMetricMode>('context');
   const [scale, setScale] = useState<ScaleMode>('linear');
+  const [includeSubagents, setIncludeSubagents] = useState(false);
   const [visibleSeries, setVisibleSeries] = useState<Record<ContextSeriesKey, boolean>>({
     contextTotal: true,
     cacheRead: true,
@@ -341,6 +342,20 @@ export const SessionTrendChart = memo(function SessionTrendChart({
   const baseY = height - padBottom;
   const usableW = width - padLeft - padRight;
   const usableH = baseY - padTop;
+
+  const subagentStepCount = useMemo(
+    () => steps.filter((s) => Boolean(s.subagentSessionId)).length,
+    [steps],
+  );
+
+  // 排除子 Agent 独立上下文扎针，保留真实主会话压缩断崖；若无主步骤则全量展示
+  const chartSteps = useMemo(() => {
+    if (subagentStepCount === 0 || includeSubagents) {
+      return steps;
+    }
+    const mainOnly = steps.filter((s) => !s.subagentSessionId);
+    return mainOnly.length > 0 ? mainOnly : steps;
+  }, [steps, subagentStepCount, includeSubagents]);
 
   const toggleSeries = (key: ContextSeriesKey) => {
     setVisibleSeries((prev) => {
@@ -363,8 +378,10 @@ export const SessionTrendChart = memo(function SessionTrendChart({
     [mode],
   );
 
+  // 顶部 4 项速览：前 3 项对应当前轨迹（主会话/含子任务），输出总计保持全量总账
   const summary = useMemo(() => {
-    if (steps.length === 0) {
+    const totalOutput = steps.reduce((sum, st) => sum + st.outputTokens, 0);
+    if (chartSteps.length === 0) {
       return {
         peakCtx: 0,
         peakCtxStep: 0,
@@ -372,23 +389,21 @@ export const SessionTrendChart = memo(function SessionTrendChart({
         avgCost: 0,
         highHitCount: 0,
         highHitPct: 0,
-        totalOutput: 0,
+        totalOutput,
       };
     }
     let peakCtx = 0;
-    let peakCtxStep = steps[0].stepIndex;
+    let peakCtxStep = chartSteps[0].stepIndex;
     let ctxSum = 0;
     let costSum = 0;
     let highHitCount = 0;
-    let totalOutput = 0;
-    for (const st of steps) {
+    for (const st of chartSteps) {
       if (st.contextTotal > peakCtx) {
         peakCtx = st.contextTotal;
         peakCtxStep = st.stepIndex;
       }
       ctxSum += st.contextTotal;
       costSum += st.costUsd;
-      totalOutput += st.outputTokens;
       if (st.cacheHitRate >= 85) {
         highHitCount++;
       }
@@ -396,23 +411,26 @@ export const SessionTrendChart = memo(function SessionTrendChart({
     return {
       peakCtx,
       peakCtxStep,
-      avgCtx: ctxSum / steps.length,
-      avgCost: costSum / steps.length,
+      avgCtx: ctxSum / chartSteps.length,
+      avgCost: costSum / chartSteps.length,
       highHitCount,
-      highHitPct: (highHitCount / steps.length) * 100,
+      highHitPct: (highHitCount / chartSteps.length) * 100,
       totalOutput,
     };
-  }, [steps]);
+  }, [steps, chartSteps]);
 
   const selectedPos = useMemo(() => {
-    if (selectedStepIdx === null) return -1;
-    return steps.findIndex((s) => s.stepIndex === selectedStepIdx);
-  }, [steps, selectedStepIdx]);
+    if (!selectedRecordId) return -1;
+    return chartSteps.findIndex((s) => s.recordId === selectedRecordId);
+  }, [chartSteps, selectedRecordId]);
 
-  const selectedStepObj = selectedPos >= 0 ? steps[selectedPos] : null;
+  const selectedStepObj = useMemo(() => {
+    if (!selectedRecordId) return null;
+    return steps.find((s) => s.recordId === selectedRecordId) ?? null;
+  }, [steps, selectedRecordId]);
 
   const computed = useMemo(() => {
-    const n = steps.length;
+    const n = chartSteps.length;
     if (n === 0) {
       return {
         xs: [] as number[],
@@ -431,7 +449,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       };
     }
 
-    const xs = steps.map((_, i) =>
+    const xs = chartSteps.map((_, i) =>
       n > 1 ? padLeft + (i / (n - 1)) * usableW : padLeft + usableW / 2,
     );
 
@@ -441,7 +459,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
 
     if (mode === 'hitRate') {
       maxVal = 100;
-      steps.forEach((st, i) => {
+      chartSteps.forEach((st, i) => {
         if (st.cacheHitRate > peakVal) {
           peakVal = st.cacheHitRate;
           peakPos = i;
@@ -449,7 +467,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       });
     } else if (mode === 'cost') {
       maxVal = 0;
-      steps.forEach((st, i) => {
+      chartSteps.forEach((st, i) => {
         if (st.costUsd > maxVal) {
           maxVal = st.costUsd;
           peakPos = i;
@@ -459,7 +477,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       if (maxVal <= 0) maxVal = 0.01;
     } else {
       maxVal = 0;
-      steps.forEach((st, i) => {
+      chartSteps.forEach((st, i) => {
         const cand = Math.max(
           visibleSeries.contextTotal ? st.contextTotal : 0,
           visibleSeries.cacheRead ? st.cacheRead : 0,
@@ -496,8 +514,8 @@ export const SessionTrendChart = memo(function SessionTrendChart({
           : visibleSeries.contextTotal
             ? summary.avgCtx
             : visibleSeries.cacheRead
-              ? steps.reduce((s, x) => s + x.cacheRead, 0) / n
-              : steps.reduce((s, x) => s + x.inputTokens, 0) / n;
+              ? chartSteps.reduce((s, x) => s + x.cacheRead, 0) / n
+              : chartSteps.reduce((s, x) => s + x.inputTokens, 0) / n;
       if (avg > 0) {
         refY = toY(avg);
         refText = `均值 ${formatMetricVal(avg)}`;
@@ -506,13 +524,13 @@ export const SessionTrendChart = memo(function SessionTrendChart({
 
     if (mode === 'context') {
       const ctxCoords = visibleSeries.contextTotal
-        ? steps.map((st, i) => ({ x: xs[i], y: toY(st.contextTotal) }))
+        ? chartSteps.map((st, i) => ({ x: xs[i], y: toY(st.contextTotal) }))
         : [];
       const cacheCoords = visibleSeries.cacheRead
-        ? steps.map((st, i) => ({ x: xs[i], y: toY(st.cacheRead) }))
+        ? chartSteps.map((st, i) => ({ x: xs[i], y: toY(st.cacheRead) }))
         : [];
       const inCoords = visibleSeries.inputTokens
-        ? steps.map((st, i) => ({ x: xs[i], y: toY(st.inputTokens) }))
+        ? chartSteps.map((st, i) => ({ x: xs[i], y: toY(st.inputTokens) }))
         : [];
       return {
         xs,
@@ -531,7 +549,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       };
     }
 
-    const singleCoords = steps.map((st, i) => ({
+    const singleCoords = chartSteps.map((st, i) => ({
       x: xs[i],
       y: toY(mode === 'hitRate' ? st.cacheHitRate : st.costUsd),
     }));
@@ -550,7 +568,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       peakPos,
       peakVal,
     };
-  }, [steps, mode, effectiveScale, visibleSeries, summary, baseY, usableH, usableW, formatMetricVal]);
+  }, [chartSteps, mode, effectiveScale, visibleSeries, summary, baseY, usableH, usableW, formatMetricVal]);
 
   const primaryColor =
     mode === 'cost' ? '#10B981' : mode === 'hitRate' ? '#0EA5E9' : '#007AFF';
@@ -574,8 +592,8 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       ? `峰值 ${mode === 'hitRate' ? `${computed.peakVal.toFixed(1)}%` : formatMetricVal(computed.peakVal)}`
       : '';
 
-  const labelStride = steps.length > 8 ? Math.ceil(steps.length / 8) : 1;
-  const showAllDots = steps.length <= 40;
+  const labelStride = chartSteps.length > 8 ? Math.ceil(chartSteps.length / 8) : 1;
+  const showAllDots = chartSteps.length <= 40;
 
   const refreshCtmCache = useCallback(() => {
     const svg = svgRef.current;
@@ -588,6 +606,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
 
   useEffect(() => {
     ctmCacheRef.current = null;
+    setHoveredPos(null);
     const onResize = () => {
       ctmCacheRef.current = null;
     };
@@ -598,11 +617,11 @@ export const SessionTrendChart = memo(function SessionTrendChart({
         cancelAnimationFrame(rafRef.current);
       }
     };
-  }, [steps]);
+  }, [chartSteps]);
 
   const resolvePosFromClientX = useCallback(
     (clientX: number): number | null => {
-      const n = steps.length;
+      const n = chartSteps.length;
       if (n === 0) return null;
       if (!ctmCacheRef.current) {
         refreshCtmCache();
@@ -615,7 +634,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       const ratio = (clamped - padLeft) / usableW;
       return Math.min(n - 1, Math.max(0, Math.round(ratio * (n - 1))));
     },
-    [steps.length, padLeft, usableW, refreshCtmCache],
+    [chartSteps.length, padLeft, usableW, refreshCtmCache],
   );
 
   const handlePointerEnter = useCallback(
@@ -655,21 +674,21 @@ export const SessionTrendChart = memo(function SessionTrendChart({
   const handlePlotClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       const pos = hoveredPos ?? resolvePosFromClientX(e.clientX);
-      if (pos !== null && steps[pos]) {
-        onSelectStep(steps[pos]);
+      if (pos !== null && chartSteps[pos]) {
+        onSelectStep(chartSteps[pos]);
       }
     },
-    [hoveredPos, resolvePosFromClientX, steps, onSelectStep],
+    [hoveredPos, resolvePosFromClientX, chartSteps, onSelectStep],
   );
 
-  const hovered = hoveredPos !== null ? steps[hoveredPos] ?? null : null;
+  const hovered = hoveredPos !== null ? chartSteps[hoveredPos] ?? null : null;
   const hoveredHit = hovered ? getCacheHitStyle(hovered.cacheHitRate) : null;
   const hoverX = hoveredPos !== null ? computed.xs[hoveredPos] ?? width / 2 : width / 2;
   const hoverPctX = Math.min(76, Math.max(24, (hoverX / width) * 100));
 
   return (
     <div className="space-y-2.5">
-      {/* 头部标题、锁定状态胶囊、图例与比例/口径开关 */}
+      {/* 头部标题、锁定状态胶囊、子任务过滤开关、图例与比例/口径开关 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
@@ -678,7 +697,9 @@ export const SessionTrendChart = memo(function SessionTrendChart({
           </span>
           {selectedStepObj && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--tp-accent-soft)] text-[var(--tp-accent)] text-[11.5px] font-medium tabular-nums">
-              <span>已选 #{selectedStepObj.stepIndex}</span>
+              <span>
+                已选{selectedStepObj.subagentSessionId ? ' 子任务' : ''} #{selectedStepObj.stepIndex}
+              </span>
               <span>·</span>
               <span>上下文 {formatTokensCompact(selectedStepObj.contextTotal)}</span>
               <button
@@ -702,7 +723,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
 
         <div className="flex items-center gap-2 flex-wrap">
           {mode === 'context' && (
-            <div className="hidden sm:flex items-center gap-1.5 text-[11px]">
+            <div className="hidden xl:flex items-center gap-1.5 text-[11px]">
               {(
                 [
                   { key: 'contextTotal', label: '总上下文', color: '#007AFF' },
@@ -732,6 +753,25 @@ export const SessionTrendChart = memo(function SessionTrendChart({
                 );
               })}
             </div>
+          )}
+
+          {subagentStepCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setIncludeSubagents((v) => !v)}
+              title={
+                includeSubagents
+                  ? '点击恢复仅绘制主会话轨迹（排除子任务独立小上下文扎针）'
+                  : `已自动排除 ${subagentStepCount} 步子任务独立上下文，避免折线扎针；总费用与下方明细表仍完整计入`
+              }
+              className={`h-8 px-2.5 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer ${
+                includeSubagents
+                  ? 'bg-[var(--tp-accent-soft)] border-[var(--tp-accent)]/35 text-[var(--tp-accent)]'
+                  : 'bg-[var(--tp-surface-subtle)] border-transparent text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)]'
+              }`}
+            >
+              {includeSubagents ? `含子任务 (${subagentStepCount})` : '仅主会话'}
+            </button>
           )}
 
           {mode !== 'hitRate' && (
@@ -784,7 +824,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       </div>
 
       {/* 会话走势 4 项紧凑速览条 */}
-      {steps.length > 0 && (
+      {chartSteps.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
           <div className="rounded-xl px-2.5 py-1.5 bg-[var(--tp-surface-subtle)]/80 flex items-center justify-between gap-2">
             <span className="text-[11px] text-[var(--tp-text-muted)]">峰值上下文</span>
@@ -808,7 +848,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
           <div className="rounded-xl px-2.5 py-1.5 bg-[var(--tp-surface-subtle)]/80 flex items-center justify-between gap-2">
             <span className="text-[11px] text-[var(--tp-text-muted)]">高效缓存步</span>
             <span className="text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
-              {summary.highHitCount}/{steps.length}
+              {summary.highHitCount}/{chartSteps.length}
               <span className="ml-1 text-[10.5px] font-normal text-[var(--tp-text-muted)]">
                 ({summary.highHitPct.toFixed(0)}%)
               </span>
@@ -843,7 +883,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
           >
             <div className="flex items-center justify-between gap-4">
               <span className="font-semibold text-[var(--tp-text-primary)]">
-                步序 #{hovered.stepIndex}
+                {hovered.subagentSessionId ? '子任务 ' : ''}步序 #{hovered.stepIndex}
                 <span className="ml-1.5 font-normal text-[var(--tp-text-muted)]">
                   {formatDateTime(hovered.timestamp)}
                 </span>
@@ -866,7 +906,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
           </div>
         )}
 
-        {steps.length > 0 ? (
+        {chartSteps.length > 0 ? (
           <div className="relative w-full h-full">
             <SessionStaticCanvas
               width={width}
@@ -876,7 +916,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
               padRight={padRight}
               baseY={baseY}
               usableH={usableH}
-              steps={steps}
+              steps={chartSteps}
               xs={computed.xs}
               activeMainCoords={activeMainCoords}
               primaryPath={computed.primaryPath}
@@ -897,7 +937,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
               svgRef={svgRef}
             />
 
-            {/* 轻量悬浮叠加层：仅随指针更新准星与当前步序高光点 */}
+            {/* 轻量悬浮叠加层 */}
             {hoveredPos !== null && (
               <svg
                 viewBox={`0 0 ${width} ${height}`}

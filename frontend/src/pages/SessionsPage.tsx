@@ -48,16 +48,16 @@ export const SessionsPage = memo(function SessionsPage({
   const [collapsedAgents, setCollapsedAgents] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState(false);
 
-  // 上下文折线图与下方明细表双向联动状态
-  const [selectedStepIdx, setSelectedStepIdx] = useState<number | null>(null);
+  // 上下文折线图与下方明细表双向联动状态（以唯一 recordId 定位，防主/子任务步序冲突）
+  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [drawerRecord, setDrawerRecord] = useState<RequestRecord | null>(null);
 
-  const rowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map());
+  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
 
   useEffect(() => {
     if (initialSessionId) {
       setSelectedId(initialSessionId);
-      setSelectedStepIdx(null);
+      setSelectedRecordId(null);
     }
   }, [initialSessionId]);
 
@@ -77,7 +77,7 @@ export const SessionsPage = memo(function SessionsPage({
 
   // 切换会话时清除旧步序选中
   useEffect(() => {
-    setSelectedStepIdx(null);
+    setSelectedRecordId(null);
   }, [selectedId]);
 
   const allAgents = useMemo(() => {
@@ -129,12 +129,13 @@ export const SessionsPage = memo(function SessionsPage({
 
   // 点击折线节点：锁定高亮并自动滚动下方表格到对应行
   const handleSelectChartStep = (step: SessionStepPoint) => {
-    if (selectedStepIdx === step.stepIndex) {
-      setSelectedStepIdx(null);
+    const key = step.recordId;
+    if (selectedRecordId === key) {
+      setSelectedRecordId(null);
       return;
     }
-    setSelectedStepIdx(step.stepIndex);
-    const rowEl = rowRefs.current.get(step.stepIndex);
+    setSelectedRecordId(key);
+    const rowEl = rowRefs.current.get(key);
     if (rowEl) {
       rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
@@ -142,7 +143,8 @@ export const SessionsPage = memo(function SessionsPage({
 
   // 点击下方步骤表某一行：同步在折线图上锁定高亮定位线
   const handleSelectRow = (step: SessionStepPoint) => {
-    setSelectedStepIdx((prev) => (prev === step.stepIndex ? null : step.stepIndex));
+    const key = step.recordId;
+    setSelectedRecordId((prev) => (prev === key ? null : key));
   };
 
   const handleOpenStepDetail = async (step: SessionStepPoint) => {
@@ -357,12 +359,12 @@ export const SessionsPage = memo(function SessionsPage({
                 </div>
               </div>
 
-              {/* 上下文增长交互折线图（三口径切换 + 双向联动表格） */}
+              {/* 上下文增长交互折线图（默认排除子任务独立小上下文扎针 + 双向联动表格） */}
               <SessionTrendChart
                 steps={active.steps}
-                selectedStepIdx={selectedStepIdx}
+                selectedRecordId={selectedRecordId}
                 onSelectStep={handleSelectChartStep}
-                onClearSelection={() => setSelectedStepIdx(null)}
+                onClearSelection={() => setSelectedRecordId(null)}
                 onOpenStepDetail={(st) => void handleOpenStepDetail(st)}
               />
 
@@ -382,15 +384,19 @@ export const SessionsPage = memo(function SessionsPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--tp-divider)] tabular-nums">
-                    {active.steps.map((st) => {
+                    {active.steps.map((st, idx) => {
                       const stHit = getCacheHitStyle(st.cacheHitRate);
-                      const isRowSelected = selectedStepIdx === st.stepIndex;
+                      const rowKey =
+                        st.recordId || `${st.subagentSessionId || 'main'}-${st.stepIndex}-${idx}`;
+                      const isRowSelected =
+                        Boolean(selectedRecordId) && selectedRecordId === st.recordId;
                       return (
                         <tr
-                          key={st.stepIndex}
+                          key={rowKey}
                           ref={(el) => {
-                            if (el) rowRefs.current.set(st.stepIndex, el);
-                            else rowRefs.current.delete(st.stepIndex);
+                            if (!st.recordId) return;
+                            if (el) rowRefs.current.set(st.recordId, el);
+                            else rowRefs.current.delete(st.recordId);
                           }}
                           onClick={() => handleSelectRow(st)}
                           className={`transition-colors cursor-pointer ${
@@ -399,8 +405,16 @@ export const SessionsPage = memo(function SessionsPage({
                               : 'hover:bg-[var(--tp-surface-subtle)]/60'
                           }`}
                         >
-                          <td className="py-2 px-3 font-mono font-semibold text-[var(--tp-text-primary)]">
-                            #{st.stepIndex}
+                          <td className="py-2 px-3 font-mono font-semibold text-[var(--tp-text-primary)] whitespace-nowrap">
+                            <span>#{st.stepIndex}</span>
+                            {st.subagentSessionId && (
+                              <span
+                                title={`归并子任务会话：${st.subagentSessionId}`}
+                                className="ml-1.5 px-1.5 py-0.2 rounded-md text-[10px] font-sans font-medium bg-[var(--tp-accent-soft)] text-[var(--tp-accent)]"
+                              >
+                                子任务
+                              </span>
+                            )}
                           </td>
                           <td className="py-2 px-3 font-mono text-[var(--tp-text-primary)]">
                             {st.model}

@@ -19,7 +19,17 @@ import {
 } from '../lib/format';
 import type { DashboardStats, ModelBreakdown, RangeKey } from '../types/api';
 
-export type ModelSortKey = 'cost' | 'tokens' | 'requests' | 'hitRate';
+export type ModelSortKey =
+  | 'model'
+  | 'cost'
+  | 'tokens'
+  | 'requests'
+  | 'hitRate'
+  | 'input'
+  | 'cacheRead'
+  | 'output'
+  | 'avgTokens'
+  | 'saved';
 
 interface ModelsPageProps {
   stats: DashboardStats;
@@ -58,6 +68,20 @@ const barColors = [
   '#14B8A6',
 ];
 
+// 明细表可点击排序的列（顺序与表体 td 保持一致）
+const sortableCols: Array<{ key: ModelSortKey; label: string }> = [
+  { key: 'model', label: '模型' },
+  { key: 'requests', label: '调用次数' },
+  { key: 'input', label: '新增输入' },
+  { key: 'cacheRead', label: '缓存读取' },
+  { key: 'output', label: '输出' },
+  { key: 'tokens', label: '总 Token' },
+  { key: 'avgTokens', label: '均次 Token' },
+  { key: 'hitRate', label: '缓存命中率' },
+  { key: 'saved', label: '缓存节省' },
+  { key: 'cost', label: '参考费用' },
+];
+
 const knownAgentOrder = ['Antigravity', 'Codex', 'Claude Code'];
 
 function getMetricValue(m: ModelBreakdown, key: ModelSortKey): number {
@@ -70,6 +94,18 @@ function getMetricValue(m: ModelBreakdown, key: ModelSortKey): number {
       return m.requests;
     case 'hitRate':
       return m.cacheHitRate;
+    case 'input':
+      return m.inputTokens;
+    case 'cacheRead':
+      return m.cacheRead;
+    case 'output':
+      return m.outputTokens;
+    case 'avgTokens':
+      return m.requests > 0 ? m.totalTokens / m.requests : 0;
+    case 'saved':
+      return m.savedCostUsd;
+    case 'model':
+      return 0;
   }
 }
 
@@ -115,6 +151,10 @@ export const ModelsPage = memo(function ModelsPage({
       : [...stats.modelDistributions];
 
     list.sort((a, b) => {
+      if (sortKey === 'model') {
+        const c = a.model.localeCompare(b.model);
+        return sortDesc ? -c : c;
+      }
       const va = getMetricValue(a, sortKey);
       const vb = getMetricValue(b, sortKey);
       if (va !== vb) {
@@ -151,13 +191,14 @@ export const ModelsPage = memo(function ModelsPage({
       return;
     }
     setSortKey(key);
-    setSortDesc(true);
+    // 模型名称默认 A→Z 升序，数值列默认降序
+    setSortDesc(key !== 'model');
   };
 
   // Top 8 对比进度条以本榜单中主排序维度最大值作为 100% 满宽参考
   const top8 = filteredModels.slice(0, 8);
   const barCompareKey: 'cost' | 'tokens' | 'requests' =
-    sortKey === 'hitRate' ? 'cost' : sortKey;
+    sortKey === 'tokens' || sortKey === 'requests' ? sortKey : 'cost';
   const maxCompareVal = useMemo(() => {
     if (top8.length === 0) return 1;
     return Math.max(...top8.map((m) => getMetricValue(m, barCompareKey)), 1e-6);
@@ -498,36 +539,18 @@ export const ModelsPage = memo(function ModelsPage({
             <thead className="bg-[var(--tp-surface-subtle)]/70 border-b border-[var(--tp-divider)] text-[var(--tp-text-secondary)]">
               <tr>
                 <th className="py-3 pl-5 pr-2 w-12">排名</th>
-                <th className="py-3 px-3">模型</th>
-                <th
-                  onClick={() => handleSortClick('requests')}
-                  className="py-3 px-3 text-right cursor-pointer hover:text-[var(--tp-text-primary)] select-none"
-                >
-                  调用次数{renderSortIcon('requests')}
-                </th>
-                <th className="py-3 px-3 text-right">新增输入</th>
-                <th className="py-3 px-3 text-right">缓存读取</th>
-                <th className="py-3 px-3 text-right">输出</th>
-                <th
-                  onClick={() => handleSortClick('tokens')}
-                  className="py-3 px-3 text-right cursor-pointer hover:text-[var(--tp-text-primary)] select-none"
-                >
-                  总 Token{renderSortIcon('tokens')}
-                </th>
-                <th className="py-3 px-3 text-right">均次 Token</th>
-                <th
-                  onClick={() => handleSortClick('hitRate')}
-                  className="py-3 px-3 text-right cursor-pointer hover:text-[var(--tp-text-primary)] select-none"
-                >
-                  缓存命中率{renderSortIcon('hitRate')}
-                </th>
-                <th className="py-3 px-3 text-right">缓存节省</th>
-                <th
-                  onClick={() => handleSortClick('cost')}
-                  className="py-3 px-3 text-right cursor-pointer hover:text-[var(--tp-text-primary)] select-none"
-                >
-                  参考费用{renderSortIcon('cost')}
-                </th>
+                {sortableCols.map((col) => (
+                  <th
+                    key={col.key}
+                    onClick={() => handleSortClick(col.key)}
+                    className={`py-3 px-3 cursor-pointer hover:text-[var(--tp-text-primary)] select-none ${
+                      col.key === 'model' ? '' : 'text-right'
+                    } ${sortKey === col.key ? 'text-[var(--tp-text-primary)]' : ''}`}
+                  >
+                    {col.label}
+                    {renderSortIcon(col.key)}
+                  </th>
+                ))}
                 <th className="py-3 pl-3 pr-5 text-right">明细</th>
               </tr>
             </thead>

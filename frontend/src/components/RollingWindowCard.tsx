@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Flame } from 'lucide-react';
+﻿import { Flame } from 'lucide-react';
 import { formatCost, formatTokensCompact } from '../lib/format';
 import type { RollingWindowStats } from '../types/api';
 
@@ -15,14 +14,12 @@ function formatAgo(unixMs: number): string {
 
 /**
  * 近 N 小时滚动窗口卡片：15 分钟活动脉冲图 + Token 构成条 + 核心 KPI。
- * 悬停信息显示在图表上方的固定状态行，不使用浮层，避免遮挡与抖动。
+ * 纯静态展示：不设置任何悬停提示或交互浮层。
  */
 export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
-  const [hover, setHover] = useState<number | null>(null);
   const buckets = stats.buckets ?? [];
   const peak = stats.peakSlotTokens || 0;
   const active = stats.requests > 0;
-  const hoverSlot = hover !== null ? buckets[hover] : null;
 
   const splitTotal = stats.inputTokens + stats.outputTokens + stats.cacheRead + stats.cacheWrite;
   const pct = (v: number) => (splitTotal > 0 ? (v / splitTotal) * 100 : 0);
@@ -31,11 +28,6 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
   return (
     <div
       className="bento-card p-4 flex-1 flex flex-col justify-between gap-3"
-      title={
-        stats.elapsedMinutes >= 1
-          ? `Net rate = (new input + output) / active ${Math.round(stats.elapsedMinutes)} min; total throughput incl. cache reads: ${formatTokensCompact(stats.tokensPerMin)} tok/min`
-          : 'Rolling window consumption and net burn rate'
-      }
     >
       {/* 标题区 */}
       <div className="flex items-center justify-between gap-2">
@@ -64,41 +56,28 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
       {/* 15m 活动脉冲图 */}
       <div className="rounded-xl bg-[var(--tp-surface-subtle)]/80 px-3 py-2.5">
         <div className="flex items-center justify-between text-[10.5px] text-[var(--tp-text-muted)] tabular-nums h-4">
-          {hoverSlot ? (
-            <>
-              <span className="font-medium text-[var(--tp-text-primary)]">
-                {hoverSlot.label}–{hoverSlot.endLabel}
-              </span>
-              <span>
-                {hoverSlot.requests} req · {formatTokensCompact(hoverSlot.totalTokens)} · {formatCost(hoverSlot.costUsd)}
-              </span>
-            </>
-          ) : (
-            <>
+          <>
               <span>15m activity pulse</span>
               <span>
                 hit {stats.cacheHitRate.toFixed(1)}% · {formatAgo(stats.lastRequestUnix)}
               </span>
             </>
-          )}
         </div>
-        <div className="mt-1.5 flex items-end gap-[3px] h-[52px]" onMouseLeave={() => setHover(null)}>
+        <div className="mt-1.5 flex items-end gap-[3px] h-[52px]">
           {buckets.map((b, i) => {
             const has = b.totalTokens > 0 && peak > 0;
             const ratio = has ? Math.sqrt(b.totalTokens / peak) : 0;
             const isPeak = has && b.totalTokens === peak;
-            const dim = hover !== null && hover !== i;
             return (
               <div
                 key={i}
-                onMouseEnter={() => setHover(i)}
-                className="flex-1 h-full flex items-end cursor-default"
+                className="flex-1 h-full flex items-end"
               >
                 {has ? (
                   <div
-                    className={`w-full rounded-[3px] bg-gradient-to-t transition-opacity ${
+                    className={`w-full rounded-[3px] bg-gradient-to-t ${
                       isPeak ? 'from-amber-500 to-orange-400' : 'from-blue-500 to-sky-400'
-                    } ${dim ? 'opacity-45' : 'opacity-100'}`}
+                    }`}
                     style={{ height: `${18 + ratio * 82}%` }}
                   />
                 ) : (
@@ -128,7 +107,7 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
             {formatTokensCompact(stats.cacheRead)}
           </span>
           {stats.topModel && (
-            <span className="truncate font-mono" title={stats.topModel}>
+            <span className="truncate font-mono">
               {stats.topModel}
             </span>
           )}

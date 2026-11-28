@@ -118,7 +118,7 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
           <div style={{ width: `${pct(stats.outputTokens)}%`, background: '#10B981' }} />
         </div>
         <div className="flex items-center justify-between gap-2 text-[10.5px] text-[var(--tp-text-muted)] tabular-nums">
-          <span className="whitespace-nowrap">
+          <span className="whitespace-nowrap shrink-0">
             in {formatTokensCompact(stats.inputTokens)} · out {formatTokensCompact(stats.outputTokens)} · cache{' '}
             {formatTokensCompact(stats.cacheRead)}
           </span>
@@ -132,22 +132,31 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
 
       {/* 核心 KPI */}
       <div className="grid grid-cols-3 gap-2 tabular-nums">
-        <div className="rounded-xl px-2.5 py-2 bg-[var(--tp-surface-subtle)]">
+        <div className="rounded-xl px-2 py-2 min-w-0 bg-[var(--tp-surface-subtle)]">
           <div className="text-[10.5px] text-[var(--tp-text-muted)]">窗口吞吐</div>
           <div className="mt-0.5 text-[14px] font-bold text-[var(--tp-text-primary)]">
             {formatTokensCompact(stats.totalTokens)}
           </div>
           <div className="text-[10px] text-[var(--tp-text-muted)]">incl. cache</div>
         </div>
-        <div className="rounded-xl px-2.5 py-2 bg-[var(--tp-surface-subtle)]">
+        <div className="rounded-xl px-2 py-2 min-w-0 bg-[var(--tp-surface-subtle)]">
           <div className="text-[10.5px] text-[var(--tp-text-muted)]">请求次数</div>
           <div className="mt-0.5 text-[14px] font-bold text-[var(--tp-text-primary)]">{stats.requests}</div>
           <div className="text-[10px] text-[var(--tp-text-muted)]">{avgPerHour.toFixed(1)}/h</div>
         </div>
-        <div className="rounded-xl px-2.5 py-2 bg-[var(--tp-surface-subtle)]">
+        <div className="rounded-xl px-2 py-2 min-w-0 bg-[var(--tp-surface-subtle)]">
           <div className="text-[10.5px] text-[var(--tp-text-muted)]">净耗速率</div>
-          <div className="mt-0.5 text-[13.5px] font-bold text-[var(--tp-accent)] whitespace-nowrap">
-            {stats.netTokensPerMin > 0 ? `${formatTokensCompact(stats.netTokensPerMin)} tok/min` : '—'}
+          <div className="mt-0.5 whitespace-nowrap leading-tight">
+            {stats.netTokensPerMin > 0 ? (
+              <>
+                <span className="text-[14px] font-bold text-[var(--tp-accent)]">
+                  {formatTokensCompact(stats.netTokensPerMin)}
+                </span>
+                <span className="ml-0.5 text-[10px] font-medium text-[var(--tp-accent)]/80">tok/min</span>
+              </>
+            ) : (
+              <span className="text-[14px] font-bold text-[var(--tp-accent)]">—</span>
+            )}
           </div>
           <div className="text-[10px] text-[var(--tp-text-muted)]">
             {stats.elapsedMinutes >= 1 ? `${Math.round(stats.elapsedMinutes)} min active` : '—'}

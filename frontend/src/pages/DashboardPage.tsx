@@ -390,7 +390,7 @@ export const DashboardPage = memo(function DashboardPage({
             </button>
           </div>
 
-          <div className="divide-y divide-[var(--tp-divider)]">
+          <div className="flex-1 flex flex-col justify-between divide-y divide-[var(--tp-divider)]">
             {stats.topSessions.map((s) => {
               const sHit = getCacheHitStyle(s.avgCacheHitRate);
               const title = s.sessionTitle?.trim() || `未命名会话 · ${shortSessionId(s.sessionId)}`;
@@ -484,8 +484,20 @@ export const DashboardPage = memo(function DashboardPage({
                 return (
                   <div key={m.model} className="space-y-1.5">
                     <div className="flex items-center justify-between text-[12.5px]">
-                      <span className="font-mono font-medium text-[var(--tp-text-primary)] truncate pr-2">
-                        {m.model}
+                      <span className="flex items-center gap-1.5 min-w-0 pr-2">
+                        <span className="flex items-center gap-0.5 shrink-0">
+                          {(m.agents ?? []).map((ag) => (
+                            <AgentIcon key={ag} agent={ag} size={13} />
+                          ))}
+                        </span>
+                        <span className="font-mono font-medium text-[var(--tp-text-primary)] truncate">
+                          {m.model}
+                        </span>
+                        <span
+                          className={`shrink-0 px-1.5 rounded-full text-[10px] font-semibold tabular-nums ${getCacheHitStyle(m.cacheHitRate).badgeClass}`}
+                        >
+                          {formatPercent(m.cacheHitRate)}
+                        </span>
                       </span>
                       <span className="text-[12px] text-[var(--tp-text-secondary)] tabular-nums shrink-0">
                         {modelSort === 'tokens'

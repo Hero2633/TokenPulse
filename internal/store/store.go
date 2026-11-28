@@ -684,7 +684,7 @@ func (s *Store) GetDashboardStats(rangeKey string, agent string) domain.Dashboar
 
 	stats.TimeSeries = buildTimeSeries(filtered, stats.RangeKey)
 	stats.Rolling5h = buildRollingWindow(rollingBase, 5)
-	stats.TopSessions = s.buildTopSessionsLocked(filtered, 5)
+	stats.TopSessions = s.buildTopSessionsLocked(filtered, 8)
 	stats.InputSparkline, stats.OutputSparkline = buildSparklines(filtered)
 
 	recentCount := len(filtered)

@@ -85,6 +85,11 @@ func TestParseZstRolloutAndFallbackTitle(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// 放置一个非 rollout- 前缀的文件，验证严格按官方前缀过滤
+	miscPath := filepath.Join(sessDir, "misc.jsonl")
+	if err := os.WriteFile(miscPath, []byte(`{"type":"note"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	files, err := DiscoverRollouts(tmp)
 	if err != nil {

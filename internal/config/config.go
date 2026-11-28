@@ -31,21 +31,17 @@ func DefaultCodexHomeDir() string {
 	return filepath.Join(home, ".codex")
 }
 
-// DefaultClaudeProjectsDir 返回默认 Claude Code 会话日志根目录（CLI / VS Code / Desktop Code 共享）。
+// DefaultClaudeProjectsDir 返回默认 Claude Code 会话日志根目录（CLI / VS Code / Desktop 共享）。
+// 严格遵循 Anthropic 官方规范：优先读取 CLAUDE_CONFIG_DIR/projects，未设置时默认 ~/.claude/projects。
 func DefaultClaudeProjectsDir() string {
+	if env := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); env != "" {
+		return filepath.Join(env, "projects")
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	primary := filepath.Join(home, ".claude", "projects")
-	if info, err := os.Stat(primary); err == nil && info.IsDir() {
-		return primary
-	}
-	xdg := filepath.Join(home, ".config", "claude", "projects")
-	if info, err := os.Stat(xdg); err == nil && info.IsDir() {
-		return xdg
-	}
-	return primary
+	return filepath.Join(home, ".claude", "projects")
 }
 
 // FilePath 返回 TokenPulse 自身配置文件路径。

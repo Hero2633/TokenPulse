@@ -34,6 +34,22 @@ func TestParseClaudeStreamingDedupAndSubagent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 验证非正式副本及非会话目录将被忽略
+	ignoredFiles := []string{
+		filepath.Join(projDir, "sess-main-1.orphaned-2026-11-20-1.jsonl"),
+		filepath.Join(projDir, "sess-main-1.jsonl.superseded-1234.jsonl"),
+		filepath.Join(projDir, "memory", "notes.jsonl"),
+		filepath.Join(projDir, "sess-main-1", "tool-results", "dump.jsonl"),
+	}
+	for _, p := range ignoredFiles {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(subContent), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	discovered, err := DiscoverTranscripts(tmp)
 	if err != nil {
 		t.Fatalf("DiscoverTranscripts failed: %v", err)

@@ -218,10 +218,10 @@ func (s *Service) SelectDirectory(kind string) (string, error) {
 	switch kind {
 	case "codex":
 		current = cfg.CodexHomeDir
-		title = "选择 Codex 目录（默认 ~/.codex）"
+		title = "选择 Codex 目录（默认 $CODEX_HOME 或 ~/.codex）"
 	case "claude":
 		current = cfg.ClaudeProjectsDir
-		title = "选择 Claude Code projects 目录（默认 ~/.claude/projects）"
+		title = "选择 Claude Code projects 目录（默认 $CLAUDE_CONFIG_DIR/projects 或 ~/.claude/projects）"
 	default:
 		current = cfg.AntigravityBrainDir
 		title = "选择 Antigravity brain 会话日志目录"

@@ -107,7 +107,8 @@ func DiscoverRollouts(codexHome string) ([]string, error) {
 				return nil
 			}
 			lower := strings.ToLower(d.Name())
-			if strings.HasSuffix(lower, ".jsonl") || strings.HasSuffix(lower, ".jsonl.zst") {
+			if strings.HasPrefix(lower, "rollout-") &&
+				(strings.HasSuffix(lower, ".jsonl") || strings.HasSuffix(lower, ".jsonl.zst")) {
 				out = append(out, path)
 			}
 			return nil

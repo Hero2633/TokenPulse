@@ -54,8 +54,10 @@ type claudeUsage struct {
 	OutputTokens             int64 `json:"output_tokens"`
 }
 
-// DiscoverTranscripts 递归扫描 ~/.claude/projects 下所有会话及 subagents/agent-*.jsonl。
-// Claude Code CLI、VS Code 扩展及 Desktop Code 均读写此目录。
+// DiscoverTranscripts 递归扫描 Claude Code projects 目录下所有有效会话及 subagents/agent-*.jsonl。
+// 遵循 Anthropic 官方文档（claude-directory.md / sessions.md）：
+//   - 跳过 memory / tool-results / mcp-tasks 非对话转录子目录；
+//   - 跳过 .orphaned-*.jsonl 与 .superseded-* 防覆盖历史副本，避免重复计数。
 func DiscoverTranscripts(projectsDir string) ([]TranscriptFile, error) {
 	if strings.TrimSpace(projectsDir) == "" {
 		return nil, nil
@@ -72,7 +74,18 @@ func DiscoverTranscripts(projectsDir string) ([]TranscriptFile, error) {
 		if walkErr != nil {
 			return nil
 		}
-		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".jsonl") {
+		lowerName := strings.ToLower(d.Name())
+		if d.IsDir() {
+			switch lowerName {
+			case "memory", "tool-results", "mcp-tasks":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(lowerName, ".jsonl") {
+			return nil
+		}
+		if strings.Contains(lowerName, ".orphaned-") || strings.Contains(lowerName, ".superseded-") {
 			return nil
 		}
 		base := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))

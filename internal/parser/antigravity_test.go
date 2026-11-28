@@ -85,3 +85,33 @@ func TestParsePbtxtTitle(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, `测试 "引号" 标题`)
 	}
 }
+
+func TestDeduplicateStepIndexAndPreventFalseDuration(t *testing.T) {
+	tmpDir := t.TempDir()
+	// step_index=10 重复出现两次，应只计数最后一次；且其后紧跟 USER_INPUT（间隔 120s），绝不能把用户等待时间算成耗时
+	sample := `{"step_index":10,"source":"MODEL","type":"PLANNER_RESPONSE","status":"RUNNING","created_at":"2026-11-28T08:10:00Z","model":"gemini-4-neon-high","input_tokens":1000,"cache_read_tokens":5000,"output_tokens":50}
+{"step_index":10,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T08:10:00Z","model":"gemini-4-neon-high","input_tokens":1000,"cache_read_tokens":9000,"output_tokens":300}
+{"step_index":11,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T08:12:00Z","content":"next message"}
+`
+	fp := filepath.Join(tmpDir, "transcript.jsonl")
+	if err := os.WriteFile(fp, []byte(sample), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	recs, err := ParseAntigravityTranscript(fp, "sess-dedup", pricing.DefaultPricingRules(), nil)
+	if err != nil {
+		t.Fatalf("ParseAntigravityTranscript failed: %v", err)
+	}
+	if len(recs) != 1 {
+		t.Fatalf("expected 1 deduplicated record, got %d", len(recs))
+	}
+	if recs[0].CacheRead != 9000 || recs[0].OutputTokens != 300 {
+		t.Fatalf("expected latest step values (9000/300), got (%d/%d)", recs[0].CacheRead, recs[0].OutputTokens)
+	}
+	if recs[0].CacheHitRate != 90.0 {
+		t.Fatalf("expected exact cache hit rate 90.0%%, got %.2f%%", recs[0].CacheHitRate)
+	}
+	if recs[0].DurationSeconds != nil {
+		t.Fatalf("expected nil duration before USER_INPUT, got %v", *recs[0].DurationSeconds)
+	}
+}

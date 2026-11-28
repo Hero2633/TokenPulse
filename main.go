@@ -28,6 +28,7 @@ func main() {
 		// 柔和冷灰底色，与 FlClash 风格画布无缝衔接，避免启动白屏闪烁
 		BackgroundColour: &options.RGBA{R: 244, G: 246, B: 249, A: 255},
 		OnStartup:        app.startup,
+		OnBeforeClose:    app.beforeClose,
 		OnShutdown:       app.shutdown,
 		Bind: []interface{}{
 			app,

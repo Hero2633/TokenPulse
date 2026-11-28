@@ -53,7 +53,10 @@ type AppConfig struct {
 	WatchEnabled        bool          `json:"watchEnabled"`        // 是否开启实时监听
 	Theme               string        `json:"theme"`               // light / dark
 	PricingRules        []PricingRule `json:"pricingRules"`        // 用户可编辑的定价表
+	PricingVersion      int           `json:"pricingVersion"`      // 内置默认定价表版本号
 	DailyBudgetUSD      float64       `json:"dailyBudgetUsd"`      // 每日参考预算上限（用于进度可视化）
+	CloseToTray         bool          `json:"closeToTray"`         // 点击关闭按钮时最小化到系统托盘（默认 true）
+	AutoStart           bool          `json:"autoStart"`           // 开机自启动（默认 false，由用户主动开启）
 }
 
 // SparkPoint 表示仪表盘微折线图上的单个采样点。

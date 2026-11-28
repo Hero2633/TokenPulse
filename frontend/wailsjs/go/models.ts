@@ -53,7 +53,10 @@ export namespace model {
 	    watchEnabled: boolean;
 	    theme: string;
 	    pricingRules: PricingRule[];
+	    pricingVersion: number;
 	    dailyBudgetUsd: number;
+	    closeToTray: boolean;
+	    autoStart: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppConfig(source);
@@ -65,7 +68,10 @@ export namespace model {
 	        this.watchEnabled = source["watchEnabled"];
 	        this.theme = source["theme"];
 	        this.pricingRules = this.convertValues(source["pricingRules"], PricingRule);
+	        this.pricingVersion = source["pricingVersion"];
 	        this.dailyBudgetUsd = source["dailyBudgetUsd"];
+	        this.closeToTray = source["closeToTray"];
+	        this.autoStart = source["autoStart"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

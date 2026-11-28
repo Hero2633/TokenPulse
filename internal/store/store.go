@@ -317,7 +317,8 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 
 	stats.ActiveSessions = len(sessionSet)
 	stats.TotalTokens = stats.TotalInputTokens + stats.TotalOutputTokens + stats.TotalCacheRead + stats.TotalCacheWrite
-	if totalIn := stats.TotalInputTokens + stats.TotalCacheRead; totalIn > 0 {
+	// 严格按行业标准计算加权缓存命中率：ΣcacheRead / Σ(input + cacheRead + cacheWrite)
+	if totalIn := stats.TotalInputTokens + stats.TotalCacheRead + stats.TotalCacheWrite; totalIn > 0 {
 		stats.AvgCacheHitRate = float64(stats.TotalCacheRead) / float64(totalIn) * 100.0
 	}
 	if speedCount > 0 {
@@ -325,9 +326,18 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 	}
 	if len(durations) > 0 {
 		stats.AvgDurationSeconds = durationSum / float64(len(durations))
-		sort.Float64s(durations)
-		p95Idx := int(float64(len(durations)-1) * 0.95)
-		stats.P95DurationSeconds = durations[p95Idx]
+		// 仅在有效耗时样本数 >= 5 时采用标准 Nearest-Rank 法计算 P95，避免少量样本失真
+		if len(durations) >= 5 {
+			sort.Float64s(durations)
+			rank := int(0.95*float64(len(durations)) + 0.999999)
+			if rank < 1 {
+				rank = 1
+			}
+			if rank > len(durations) {
+				rank = len(durations)
+			}
+			stats.P95DurationSeconds = durations[rank-1]
+		}
 	}
 
 	// 模型分布按费用优先、总 Token 其次降序排列
@@ -682,10 +692,9 @@ func buildRollingWindow(allRecs []model.RequestRecord, hours int) model.RollingW
 	}
 	if win.TotalTokens > 0 && earliest > 0 {
 		elapsedMin := time.Since(time.UnixMilli(earliest)).Minutes()
-		if elapsedMin < 1 {
-			elapsedMin = 1
+		if elapsedMin >= 1 {
+			win.TokensPerMin = float64(win.TotalTokens) / elapsedMin
 		}
-		win.TokensPerMin = float64(win.TotalTokens) / elapsedMin
 	}
 	return win
 }

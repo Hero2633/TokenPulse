@@ -1,6 +1,5 @@
 import { memo } from 'react';
 import {
-  Activity,
   ArrowUpDown,
   Coins,
   Database,
@@ -8,6 +7,7 @@ import {
   MessageSquareText,
   PanelLeft,
 } from 'lucide-react';
+import tokenPulseLogo from '../assets/tokenpulse-logo.png';
 import type { NavPage } from '../types/api';
 
 interface SidebarProps {
@@ -58,9 +58,14 @@ export const Sidebar = memo(function Sidebar({
 
         {!collapsed && (
           <div className="flex items-center gap-2 pr-1">
-            <span className="w-6 h-6 rounded-lg bg-[var(--tp-accent)] text-white flex items-center justify-center">
-              <Activity className="w-3.5 h-3.5" />
-            </span>
+            <img
+              src={tokenPulseLogo}
+              alt="TokenPulse"
+              width={24}
+              height={24}
+              draggable={false}
+              className="w-6 h-6 rounded-md object-contain shrink-0"
+            />
             <span className="text-[14px] font-semibold tracking-tight text-[var(--tp-text-primary)]">
               TokenPulse
             </span>

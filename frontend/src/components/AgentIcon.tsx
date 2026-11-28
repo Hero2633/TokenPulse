@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import antigravityOfficialPng from '../assets/antigravity-official.png';
 
 interface AgentIconProps {
   agent: string;
@@ -7,8 +8,8 @@ interface AgentIconProps {
 }
 
 /**
- * 各 AI 开发工具专属矢量图标组件。
- * Antigravity 采用标志性四色流线拱形 "A" 视觉造型；预留 Claude Code / Codex 专属图标。
+ * 各 AI 开发工具官方/专属图标组件。
+ * Antigravity 直接使用自官网拉取的原版高清透明 PNG，兼具原版视觉与零 SVG 滤镜渲染开销。
  */
 export const AgentIcon = memo(function AgentIcon({
   agent,
@@ -19,47 +20,15 @@ export const AgentIcon = memo(function AgentIcon({
 
   if (key.includes('antigravity')) {
     return (
-      <svg
+      <img
+        src={antigravityOfficialPng}
+        alt="Antigravity"
         width={size}
         height={size}
-        viewBox="0 0 28 28"
-        fill="none"
-        className={`shrink-0 ${className}`}
-        aria-label="Antigravity"
-      >
-        <defs>
-          <linearGradient id="ag-left" x1="5" y1="23" x2="15" y2="4" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#EA4335" />
-            <stop offset="52%" stopColor="#FBBC05" />
-            <stop offset="100%" stopColor="#34A853" />
-          </linearGradient>
-          <linearGradient id="ag-right" x1="13" y1="4" x2="23" y2="23" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#34A853" />
-            <stop offset="48%" stopColor="#4285F4" />
-            <stop offset="100%" stopColor="#2563EB" />
-          </linearGradient>
-          <linearGradient id="ag-arc" x1="7" y1="18" x2="21" y2="18" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FBBC05" />
-            <stop offset="50%" stopColor="#34A853" />
-            <stop offset="100%" stopColor="#4285F4" />
-          </linearGradient>
-        </defs>
-        {/* 左翼流线 */}
-        <path
-          d="M5.2 22.8C7.6 15.2 10.6 7.4 13.1 4.8C13.6 4.2 14.4 4.2 14.9 4.8L12.6 11.4C10.9 15.8 9.6 19.6 8.6 22.8C7.9 24.1 4.8 24.0 5.2 22.8Z"
-          fill="url(#ag-left)"
-        />
-        {/* 右翼流线 */}
-        <path
-          d="M14.9 4.8C17.4 7.4 20.4 15.2 22.8 22.8C23.2 24.0 20.1 24.1 19.4 22.8C18.3 19.4 16.8 15.1 14.0 8.5L13.1 4.8C13.6 4.2 14.4 4.2 14.9 4.8Z"
-          fill="url(#ag-right)"
-        />
-        {/* 中部弧形桥接 */}
-        <path
-          d="M9.4 18.8C11.9 16.5 16.1 16.5 18.6 18.8C19.3 19.4 18.6 20.7 17.6 20.2C15.5 19.1 12.5 19.1 10.4 20.2C9.4 20.7 8.7 19.4 9.4 18.8Z"
-          fill="url(#ag-arc)"
-        />
-      </svg>
+        draggable={false}
+        style={{ width: size, height: size }}
+        className={`shrink-0 object-contain select-none ${className}`}
+      />
     );
   }
 

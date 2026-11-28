@@ -45,7 +45,10 @@ export interface AppConfig {
   watchEnabled: boolean;
   theme: 'light' | 'dark' | string;
   pricingRules: PricingRule[];
+  pricingVersion?: number;
   dailyBudgetUsd: number;
+  closeToTray: boolean;
+  autoStart: boolean;
 }
 
 export interface SparkPoint {

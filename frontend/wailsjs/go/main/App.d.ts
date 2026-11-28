@@ -14,11 +14,17 @@ export function GetSessions(arg1:string):Promise<Array<model.SessionSummary>>;
 
 export function QueryRequests(arg1:model.RequestQuery):Promise<model.RequestListResult>;
 
+export function QuitApp():Promise<void>;
+
 export function ResetDefaultPricing():Promise<model.AppConfig>;
 
 export function SaveConfig(arg1:model.AppConfig):Promise<void>;
 
 export function SelectBrainDirectory():Promise<string>;
+
+export function SetAutoStart(arg1:boolean):Promise<boolean>;
+
+export function SetCloseToTray(arg1:boolean):Promise<boolean>;
 
 export function ToggleWatch(arg1:boolean):Promise<boolean>;
 

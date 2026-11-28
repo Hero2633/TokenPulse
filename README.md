@@ -30,7 +30,7 @@ wails build
 ## 路线图
 
 - [x] Antigravity 本地会话日志只读解析与实时监听
-- [x] 概览仪表盘、17 列请求日志、会话上下文分析、本地自定义定价表
+- [x] 总览折线趋势、17 列实时请求日志、按 Agent 分组会话分析、本地自定义定价表
+- [x] Windows 系统托盘常驻与可配置开机自启动（默认关闭）
 - [ ] 接入 OpenAI Codex CLI（本地 JSONL & OpenTelemetry）
 - [ ] 接入 Claude Code（OpenTelemetry OTLP）
-- [ ] 系统托盘常驻与开机自启

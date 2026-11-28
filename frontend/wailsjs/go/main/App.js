@@ -26,6 +26,10 @@ export function QueryRequests(arg1) {
   return window['go']['main']['App']['QueryRequests'](arg1);
 }
 
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
+}
+
 export function ResetDefaultPricing() {
   return window['go']['main']['App']['ResetDefaultPricing']();
 }
@@ -36,6 +40,14 @@ export function SaveConfig(arg1) {
 
 export function SelectBrainDirectory() {
   return window['go']['main']['App']['SelectBrainDirectory']();
+}
+
+export function SetAutoStart(arg1) {
+  return window['go']['main']['App']['SetAutoStart'](arg1);
+}
+
+export function SetCloseToTray(arg1) {
+  return window['go']['main']['App']['SetCloseToTray'](arg1);
 }
 
 export function ToggleWatch(arg1) {

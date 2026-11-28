@@ -15,20 +15,19 @@ import (
 	"TokenPulse/internal/pricing"
 )
 
-// rawTranscriptLine 仅反序列化元数据字段，刻意不声明 content、media 及 tool_calls[].args，
-// 从解析层彻底杜绝读取或留存用户的对话正文与代码内容。
+// rawTranscriptLine 仅反序列化元数据字段，不留存对话正文与工具参数。
 type rawTranscriptLine struct {
-	StepIndex       int            `json:"step_index"`
-	Source          string         `json:"source"`
-	Type            string         `json:"type"`
-	Status          string         `json:"status"`
-	CreatedAt       string         `json:"created_at"`
-	Model           string         `json:"model"`
-	InputTokens     int64          `json:"input_tokens"`
-	OutputTokens    int64          `json:"output_tokens"`
-	CacheReadTokens int64          `json:"cache_read_tokens"`
-	Thinking        string         `json:"thinking"`
-	ToolCalls       []rawToolCall  `json:"tool_calls"`
+	StepIndex       int           `json:"step_index"`
+	Source          string        `json:"source"`
+	Type            string        `json:"type"`
+	Status          string        `json:"status"`
+	CreatedAt       string        `json:"created_at"`
+	Model           string        `json:"model"`
+	InputTokens     int64         `json:"input_tokens"`
+	OutputTokens    int64         `json:"output_tokens"`
+	CacheReadTokens int64         `json:"cache_read_tokens"`
+	Thinking        string        `json:"thinking"`
+	ToolCalls       []rawToolCall `json:"tool_calls"`
 }
 
 type rawToolCall struct {
@@ -36,9 +35,16 @@ type rawToolCall struct {
 }
 
 // ParseAntigravityTranscript 以严格只读模式解析单个 Antigravity transcript.jsonl 文件。
-// 说明：Windows 上 Go 的 os.Open 使用共享读/写标志，不会锁住正在写入日志的 Antigravity 进程。
-// liveObservedEnd：当某条新增记录是在实时监听中刚刚落盘捕获时，可用当前本机毫秒时间戳估算单次耗时；
-// 历史文件回扫时则通过“同会话下一条 step 的 created_at - 本条 created_at”做合理近似估算。
+//
+// 数据准确性保障规则（对照实测样本与行业标准口径）：
+// 1. 严格按 step_index 去重：若同一 step_index 出现多条记录，以最后一条为准，杜绝重试/覆写导致的重复累加；
+// 2. 经实测核验，Antigravity transcript.jsonl 中 input_tokens 为非缓存新增输入，不包含 cache_read_tokens；
+//    总输入/上下文窗口 = input_tokens + cache_read_tokens + cache_write_tokens；
+//    缓存命中率 = cache_read_tokens / (input_tokens + cache_read_tokens + cache_write_tokens) * 100%；
+// 3. 负数防御：任何异常负值均钳位为 0；
+// 4. 耗时估算防失真：仅当满足以下任一可靠条件时才计算近似耗时（否则留 nil 显示 "—"）：
+//    a) 实时监听捕获到本步首次落盘时刻，且 observedAt - created_at 在 [0.2s, 300s] 内；
+//    b) 紧邻下一条记录为 GENERIC（实测为工具启动时刻，不包含工具运行耗时）且差值在 [1s, 300s] 内。
 func ParseAntigravityTranscript(
 	filePath string,
 	sessionID string,
@@ -81,34 +87,52 @@ func ParseAntigravityTranscript(
 		}
 	}
 
-	var records []model.RequestRecord
+	// 按 step_index 去重，保留最后一次出现的位置索引，避免重复行导致重复统计
+	dedupOrder := make([]int, 0, len(allLines))
+	stepPos := make(map[int]int, len(allLines))
 	for i, item := range allLines {
+		if prevIdx, exists := stepPos[item.raw.StepIndex]; exists {
+			dedupOrder[prevIdx] = i
+		} else {
+			stepPos[item.raw.StepIndex] = len(dedupOrder)
+			dedupOrder = append(dedupOrder, i)
+		}
+	}
+
+	var records []model.RequestRecord
+	for ordIdx, lineIdx := range dedupOrder {
+		item := allLines[lineIdx]
 		raw := item.raw
 		if raw.Type != "PLANNER_RESPONSE" {
 			continue
 		}
+
+		inTok := clampNonNegative(raw.InputTokens)
+		outTok := clampNonNegative(raw.OutputTokens)
+		cacheRead := clampNonNegative(raw.CacheReadTokens)
+		cacheWrite := int64(0)
+
 		// 跳过尚未产生任何 token 与模型信息的占位行
-		if raw.Model == "" && raw.InputTokens == 0 && raw.OutputTokens == 0 && raw.CacheReadTokens == 0 {
+		if raw.Model == "" && inTok == 0 && outTok == 0 && cacheRead == 0 {
 			continue
 		}
 
 		baseModel, effort := SplitModelAndEffort(raw.Model)
-		totalInput := raw.InputTokens + raw.CacheReadTokens
+		totalInput := inTok + cacheRead + cacheWrite
 		var hitRate float64
 		if totalInput > 0 {
-			hitRate = float64(raw.CacheReadTokens) / float64(totalInput) * 100.0
+			hitRate = float64(cacheRead) / float64(totalInput) * 100.0
 		}
 
 		costUSD, savedUSD := pricing.EstimateCost(
 			raw.Model,
-			raw.InputTokens,
-			raw.OutputTokens,
-			raw.CacheReadTokens,
-			0,
+			inTok,
+			outTok,
+			cacheRead,
+			cacheWrite,
 			rules,
 		)
 
-		// 估算耗时（秒）：优先采用实时监听捕获到的落盘时刻差，其次采用同会话下一条相邻 step 的时间差。
 		var durationPtr *float64
 		var speedPtr *float64
 		durationApprox := false
@@ -117,21 +141,22 @@ func ParseAntigravityTranscript(
 			var durSec float64
 			hasDur := false
 
+			// 1) 实时监听落盘时刻估算
 			if observedAt, ok := liveObserved[raw.StepIndex]; ok && !observedAt.IsZero() {
 				d := observedAt.Sub(item.ts).Seconds()
-				if d >= 0.2 && d <= 600 {
+				if d >= 0.2 && d <= 300 {
 					durSec = d
 					hasDur = true
 					durationApprox = true
 				}
 			}
 
-			if !hasDur && i+1 < len(allLines) && !allLines[i+1].ts.IsZero() {
-				// 仅在下一条不是新的一轮用户输入（避免把用户思考间隔算作模型耗时）时使用相邻步时间差
-				nextLine := allLines[i+1]
-				if nextLine.raw.Type != "USER_INPUT" {
-					d := nextLine.ts.Sub(item.ts).Seconds()
-					if d >= 1.0 && d <= 600 {
+			// 2) 历史记录：仅当紧邻下一步为 GENERIC（工具启动时刻）且时间差合理时估算，绝不把用户输入间隔计入模型耗时
+			if !hasDur && ordIdx+1 < len(dedupOrder) {
+				nextItem := allLines[dedupOrder[ordIdx+1]]
+				if nextItem.raw.Type == "GENERIC" && !nextItem.ts.IsZero() {
+					d := nextItem.ts.Sub(item.ts).Seconds()
+					if d >= 1.0 && d <= 300 {
 						durSec = d
 						hasDur = true
 						durationApprox = true
@@ -142,8 +167,8 @@ func ParseAntigravityTranscript(
 			if hasDur {
 				dVal := durSec
 				durationPtr = &dVal
-				if raw.OutputTokens >= 20 && durSec >= 0.5 {
-					spd := float64(raw.OutputTokens) / durSec
+				if outTok >= 20 && durSec >= 0.5 {
+					spd := float64(outTok) / durSec
 					speedPtr = &spd
 				}
 			}
@@ -172,10 +197,10 @@ func ParseAntigravityTranscript(
 			SentModel:       baseModel,
 			ActualModel:     raw.Model,
 			ReasoningEffort: effort,
-			InputTokens:     raw.InputTokens,
-			OutputTokens:    raw.OutputTokens,
-			CacheWrite:      0,
-			CacheRead:       raw.CacheReadTokens,
+			InputTokens:     inTok,
+			OutputTokens:    outTok,
+			CacheWrite:      cacheWrite,
+			CacheRead:       cacheRead,
 			CacheHitRate:    hitRate,
 			CostUSD:         costUSD,
 			SavedCostUSD:    savedUSD,
@@ -197,8 +222,14 @@ func ParseAntigravityTranscript(
 	return records, nil
 }
 
+func clampNonNegative(v int64) int64 {
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
 // DiscoverAntigravityTranscripts 扫描 brain 目录下所有会话的 transcript.jsonl 文件。
-// 返回 map[sessionID]filePath。
 func DiscoverAntigravityTranscripts(brainDir string) (map[string]string, error) {
 	result := make(map[string]string)
 	if strings.TrimSpace(brainDir) == "" {
@@ -249,7 +280,6 @@ func AntigravityAnnotationsDir(brainDir string) string {
 }
 
 // ReadAntigravitySessionTitle 以只读方式从 annotations/<sessionID>.pbtxt 解析会话标题。
-// 示例格式：title:"AI工具Token监控软件方案评估"  last_user_view_time:{...}
 func ReadAntigravitySessionTitle(brainDir, sessionID string) string {
 	annDir := AntigravityAnnotationsDir(brainDir)
 	if annDir == "" || sessionID == "" {
@@ -273,7 +303,6 @@ func ParsePbtxtTitle(content string) string {
 	if len(rest) == 0 || rest[0] != '"' {
 		return ""
 	}
-	// 查找成对结束双引号（正确跳过 \" 与 \\ 转义）
 	escaped := false
 	endIdx := -1
 	for i := 1; i < len(rest); i++ {

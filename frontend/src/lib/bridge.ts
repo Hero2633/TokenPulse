@@ -20,6 +20,8 @@ declare global {
           GetConfig(): Promise<AppConfig>;
           SaveConfig(cfg: AppConfig): Promise<void>;
           ResetDefaultPricing(): Promise<AppConfig>;
+          SetAutoStart(enabled: boolean): Promise<boolean>;
+          SetCloseToTray(enabled: boolean): Promise<boolean>;
           ToggleWatch(enabled: boolean): Promise<boolean>;
           ForceRefresh(): Promise<void>;
           SelectBrainDirectory(): Promise<string>;
@@ -132,6 +134,18 @@ export async function resetDefaultPricing(): Promise<AppConfig | null> {
   const app = getApp();
   if (!app) return null;
   return app.ResetDefaultPricing();
+}
+
+export async function setAutoStart(enabled: boolean): Promise<boolean> {
+  const app = getApp();
+  if (!app) return enabled;
+  return app.SetAutoStart(enabled);
+}
+
+export async function setCloseToTray(enabled: boolean): Promise<boolean> {
+  const app = getApp();
+  if (!app) return enabled;
+  return app.SetCloseToTray(enabled);
 }
 
 export async function toggleWatch(enabled: boolean): Promise<boolean> {

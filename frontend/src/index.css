@@ -71,12 +71,16 @@
 }
 
 .bento-card-interactive {
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.14s ease;
 }
 
 .bento-card-interactive:hover {
-  border-color: rgba(0, 122, 255, 0.18);
-  box-shadow: var(--tp-card-shadow-hover);
+  border-color: rgba(0, 122, 255, 0.24);
+}
+
+.overflow-y-auto,
+.overflow-auto {
+  overscroll-behavior: contain;
 }
 
 .tabular-nums {

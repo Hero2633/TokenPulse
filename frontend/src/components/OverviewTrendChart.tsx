@@ -200,7 +200,9 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
             className="pointer-events-none absolute top-2 z-20 px-3 py-1.5 rounded-xl border border-[var(--tp-divider)] text-[11.5px] whitespace-nowrap tabular-nums"
           >
             <div className="flex items-center justify-between gap-4 font-semibold text-[var(--tp-text-primary)]">
-              <span>{hovered.label}</span>
+              <span>
+                {/^\d{4}-\d{2}-\d{2}$/.test(hovered.key) ? hovered.key : hovered.label}
+              </span>
               <span className="text-emerald-600 dark:text-emerald-400">
                 {formatCost(hovered.costUsd)}
               </span>

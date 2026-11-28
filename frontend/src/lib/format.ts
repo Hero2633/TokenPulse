@@ -99,9 +99,10 @@ export function formatTimeShort(tsMs: number): string {
 export function formatDateTime(tsMs: number): string {
   if (!tsMs) return '—';
   const d = new Date(tsMs);
+  const yr = d.getFullYear();
   const mo = String(d.getMonth() + 1).padStart(2, '0');
   const da = String(d.getDate()).padStart(2, '0');
-  return `${mo}-${da} ${formatTimeShort(tsMs)}`;
+  return `${yr}-${mo}-${da} ${formatTimeShort(tsMs)}`;
 }
 
 export function formatDuration(sec: number | null | undefined, approx = true): string {

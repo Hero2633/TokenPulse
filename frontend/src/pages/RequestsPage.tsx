@@ -10,10 +10,10 @@ import { RequestDrawer } from '../components/RequestDrawer';
 import { queryRequests } from '../lib/bridge';
 import {
   formatCost,
+  formatDateTime,
   formatDuration,
   formatPercent,
   formatSpeed,
-  formatTimeShort,
   formatTokensCompact,
   getCacheHitStyle,
   getDurationTone,
@@ -283,8 +283,8 @@ export const RequestsPage = memo(function RequestsPage({
                     }`}
                   >
                     {show('time') && (
-                      <td className="py-3 pl-5 pr-3 text-[var(--tp-text-secondary)] tabular-nums">
-                        {formatTimeShort(r.timestamp)}
+                      <td className="py-3 pl-5 pr-3 font-mono text-[12.5px] text-[var(--tp-text-secondary)] tabular-nums">
+                        {formatDateTime(r.timestamp)}
                       </td>
                     )}
                     {show('agent') && (

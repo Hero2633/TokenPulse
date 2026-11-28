@@ -15,7 +15,6 @@ import {
   formatCost,
   formatDateTime,
   formatPercent,
-  formatTimeShort,
   formatTokensCompact,
   getCacheHitStyle,
   shortSessionId,
@@ -456,7 +455,7 @@ export const SessionsPage = memo(function SessionsPage({
                         <span className="font-semibold text-[var(--tp-text-primary)]">
                           步序 #{previewStep.stepIndex}
                           <span className="ml-1.5 font-normal text-[var(--tp-text-muted)]">
-                            {formatTimeShort(previewStep.timestamp)}
+                            {formatDateTime(previewStep.timestamp)}
                           </span>
                         </span>
                         <span className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-semibold ${previewHit.badgeClass}`}>

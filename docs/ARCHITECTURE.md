@@ -5,7 +5,7 @@ TokenPulse 采用标准 Go + Wails v2 分层架构，清晰解耦领域模型、
 ```text
 TokenPulse/
 ├── .github/workflows/release.yml   # GitHub Actions 开源 Release 自动构建流水线
-├── build/                          # Wails 跨平台打包资源（appicon.png / windows / darwin）
+├── packaging/                      # Wails 跨平台打包源配置（appicon.png / windows / darwin，编译产物 packaging/bin/ 已忽略）
 ├── docs/                           # 架构与数据统计口径文档
 ├── frontend/                       # React + TypeScript + Vite + Tailwind CSS v4 前端
 │   └── src/

@@ -29,7 +29,7 @@ New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 $stageDir = Join-Path $distDir "TokenPulse-$Version-windows-amd64"
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
-Copy-Item (Join-Path $root "build\bin\TokenPulse.exe") (Join-Path $stageDir "TokenPulse.exe")
+Copy-Item (Join-Path $root "packaging\bin\TokenPulse.exe") (Join-Path $stageDir "TokenPulse.exe")
 Copy-Item (Join-Path $root "README.md") (Join-Path $stageDir "README.md")
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $stageDir "LICENSE")
 Copy-Item (Join-Path $root "CHANGELOG.md") (Join-Path $stageDir "CHANGELOG.md")

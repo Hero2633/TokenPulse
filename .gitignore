@@ -1,9 +1,17 @@
-build/bin
-dist
-node_modules
-frontend/node_modules
-frontend/dist
+# 编译与发布产物
+build/
+dist/
+packaging/bin/
+packaging/windows/icon.ico
 *.exe
+*.syso
+
+# 前端依赖与打包产物
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# 运行日志与系统杂项
 *.log
 .DS_Store
 Thumbs.db

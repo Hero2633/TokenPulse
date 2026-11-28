@@ -1,0 +1,150 @@
+export interface RequestRecord {
+  id: string;
+  timestamp: number;
+  timeIso: string;
+  agent: string;
+  sourceLabel: string;
+  requestModel: string;
+  sentModel: string;
+  actualModel: string;
+  reasoningEffort: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheWrite: number;
+  cacheRead: number;
+  cacheHitRate: number;
+  costUsd: number;
+  savedCostUsd: number;
+  ttftSeconds: number | null;
+  durationSeconds: number | null;
+  durationApprox: boolean;
+  tokensPerSec: number | null;
+  status: 'success' | 'running' | 'error' | 'unknown' | string;
+  rawStatus: string;
+  sessionId: string;
+  stepIndex: number;
+  hasThinking: boolean;
+  thinkingChars: number;
+  toolNames: string[];
+}
+
+export interface PricingRule {
+  modelPattern: string;
+  displayName: string;
+  provider: string;
+  inputPerMillion: number;
+  outputPerMillion: number;
+  cacheReadPerMillion: number;
+  cacheWritePerMillion: number;
+  note: string;
+}
+
+export interface AppConfig {
+  antigravityBrainDir: string;
+  watchEnabled: boolean;
+  theme: 'light' | 'dark' | string;
+  pricingRules: PricingRule[];
+  dailyBudgetUsd: number;
+}
+
+export interface SparkPoint {
+  label: string;
+  value: number;
+}
+
+export interface ModelBreakdown {
+  model: string;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  totalTokens: number;
+  costUsd: number;
+  sharePercent: number;
+}
+
+export interface DataSourceStatus {
+  id: string;
+  name: string;
+  mode: string;
+  status: 'active' | 'paused' | 'standby' | 'not_found' | string;
+  path: string;
+  fileCount: number;
+  recordCount: number;
+  lastSyncUnix: number;
+  complianceTag: string;
+}
+
+export interface DashboardStats {
+  rangeKey: RangeKey;
+  watchActive: boolean;
+  uptimeSeconds: number;
+  totalRequests: number;
+  activeSessions: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCacheWrite: number;
+  totalCacheRead: number;
+  totalTokens: number;
+  peakInputTokens: number;
+  peakOutputTokens: number;
+  avgCacheHitRate: number;
+  avgSpeedTokensPerS: number;
+  totalCostUsd: number;
+  totalSavedCostUsd: number;
+  dailyBudgetUsd: number;
+  inputSparkline: SparkPoint[];
+  outputSparkline: SparkPoint[];
+  modelDistributions: ModelBreakdown[];
+  recentModels: string[];
+  dataSources: DataSourceStatus[];
+  lastUpdatedUnix: number;
+}
+
+export interface SessionStepPoint {
+  stepIndex: number;
+  timestamp: number;
+  model: string;
+  inputTokens: number;
+  cacheRead: number;
+  contextTotal: number;
+  outputTokens: number;
+  cacheHitRate: number;
+  costUsd: number;
+}
+
+export interface SessionSummary {
+  sessionId: string;
+  agent: string;
+  startTime: number;
+  lastTime: number;
+  requestCount: number;
+  primaryModel: string;
+  totalInput: number;
+  totalOutput: number;
+  totalCacheRead: number;
+  peakContextTokens: number;
+  avgCacheHitRate: number;
+  totalCostUsd: number;
+  steps: SessionStepPoint[];
+}
+
+export interface RequestQuery {
+  rangeKey: RangeKey;
+  agent: string;
+  model: string;
+  search: string;
+  limit: number;
+  offset: number;
+}
+
+export interface RequestListResult {
+  items: RequestRecord[];
+  total: number;
+  agents: string[];
+  models: string[];
+  lastSyncUnix: number;
+}
+
+export type RangeKey = 'today' | '7d' | '30d' | 'all';
+export type NavPage = 'dashboard' | 'requests' | 'sessions' | 'pricing' | 'sources';

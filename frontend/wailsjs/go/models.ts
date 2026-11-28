@@ -1,0 +1,421 @@
+export namespace model {
+	
+	export class PricingRule {
+	    modelPattern: string;
+	    displayName: string;
+	    provider: string;
+	    inputPerMillion: number;
+	    outputPerMillion: number;
+	    cacheReadPerMillion: number;
+	    cacheWritePerMillion: number;
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PricingRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.modelPattern = source["modelPattern"];
+	        this.displayName = source["displayName"];
+	        this.provider = source["provider"];
+	        this.inputPerMillion = source["inputPerMillion"];
+	        this.outputPerMillion = source["outputPerMillion"];
+	        this.cacheReadPerMillion = source["cacheReadPerMillion"];
+	        this.cacheWritePerMillion = source["cacheWritePerMillion"];
+	        this.note = source["note"];
+	    }
+	}
+	export class AppConfig {
+	    antigravityBrainDir: string;
+	    watchEnabled: boolean;
+	    theme: string;
+	    pricingRules: PricingRule[];
+	    dailyBudgetUsd: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.antigravityBrainDir = source["antigravityBrainDir"];
+	        this.watchEnabled = source["watchEnabled"];
+	        this.theme = source["theme"];
+	        this.pricingRules = this.convertValues(source["pricingRules"], PricingRule);
+	        this.dailyBudgetUsd = source["dailyBudgetUsd"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DataSourceStatus {
+	    id: string;
+	    name: string;
+	    mode: string;
+	    status: string;
+	    path: string;
+	    fileCount: number;
+	    recordCount: number;
+	    lastSyncUnix: number;
+	    complianceTag: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DataSourceStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.mode = source["mode"];
+	        this.status = source["status"];
+	        this.path = source["path"];
+	        this.fileCount = source["fileCount"];
+	        this.recordCount = source["recordCount"];
+	        this.lastSyncUnix = source["lastSyncUnix"];
+	        this.complianceTag = source["complianceTag"];
+	    }
+	}
+	export class ModelBreakdown {
+	    model: string;
+	    requests: number;
+	    inputTokens: number;
+	    outputTokens: number;
+	    cacheRead: number;
+	    totalTokens: number;
+	    costUsd: number;
+	    sharePercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ModelBreakdown(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.model = source["model"];
+	        this.requests = source["requests"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheRead = source["cacheRead"];
+	        this.totalTokens = source["totalTokens"];
+	        this.costUsd = source["costUsd"];
+	        this.sharePercent = source["sharePercent"];
+	    }
+	}
+	export class SparkPoint {
+	    label: string;
+	    value: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SparkPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.value = source["value"];
+	    }
+	}
+	export class DashboardStats {
+	    rangeKey: string;
+	    watchActive: boolean;
+	    uptimeSeconds: number;
+	    totalRequests: number;
+	    activeSessions: number;
+	    totalInputTokens: number;
+	    totalOutputTokens: number;
+	    totalCacheWrite: number;
+	    totalCacheRead: number;
+	    totalTokens: number;
+	    peakInputTokens: number;
+	    peakOutputTokens: number;
+	    avgCacheHitRate: number;
+	    avgSpeedTokensPerS: number;
+	    totalCostUsd: number;
+	    totalSavedCostUsd: number;
+	    dailyBudgetUsd: number;
+	    inputSparkline: SparkPoint[];
+	    outputSparkline: SparkPoint[];
+	    modelDistributions: ModelBreakdown[];
+	    recentModels: string[];
+	    dataSources: DataSourceStatus[];
+	    lastUpdatedUnix: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rangeKey = source["rangeKey"];
+	        this.watchActive = source["watchActive"];
+	        this.uptimeSeconds = source["uptimeSeconds"];
+	        this.totalRequests = source["totalRequests"];
+	        this.activeSessions = source["activeSessions"];
+	        this.totalInputTokens = source["totalInputTokens"];
+	        this.totalOutputTokens = source["totalOutputTokens"];
+	        this.totalCacheWrite = source["totalCacheWrite"];
+	        this.totalCacheRead = source["totalCacheRead"];
+	        this.totalTokens = source["totalTokens"];
+	        this.peakInputTokens = source["peakInputTokens"];
+	        this.peakOutputTokens = source["peakOutputTokens"];
+	        this.avgCacheHitRate = source["avgCacheHitRate"];
+	        this.avgSpeedTokensPerS = source["avgSpeedTokensPerS"];
+	        this.totalCostUsd = source["totalCostUsd"];
+	        this.totalSavedCostUsd = source["totalSavedCostUsd"];
+	        this.dailyBudgetUsd = source["dailyBudgetUsd"];
+	        this.inputSparkline = this.convertValues(source["inputSparkline"], SparkPoint);
+	        this.outputSparkline = this.convertValues(source["outputSparkline"], SparkPoint);
+	        this.modelDistributions = this.convertValues(source["modelDistributions"], ModelBreakdown);
+	        this.recentModels = source["recentModels"];
+	        this.dataSources = this.convertValues(source["dataSources"], DataSourceStatus);
+	        this.lastUpdatedUnix = source["lastUpdatedUnix"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+	export class RequestRecord {
+	    id: string;
+	    timestamp: number;
+	    timeIso: string;
+	    agent: string;
+	    sourceLabel: string;
+	    requestModel: string;
+	    sentModel: string;
+	    actualModel: string;
+	    reasoningEffort: string;
+	    inputTokens: number;
+	    outputTokens: number;
+	    cacheWrite: number;
+	    cacheRead: number;
+	    cacheHitRate: number;
+	    costUsd: number;
+	    savedCostUsd: number;
+	    ttftSeconds?: number;
+	    durationSeconds?: number;
+	    durationApprox: boolean;
+	    tokensPerSec?: number;
+	    status: string;
+	    rawStatus: string;
+	    sessionId: string;
+	    stepIndex: number;
+	    hasThinking: boolean;
+	    thinkingChars: number;
+	    toolNames: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new RequestRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.timestamp = source["timestamp"];
+	        this.timeIso = source["timeIso"];
+	        this.agent = source["agent"];
+	        this.sourceLabel = source["sourceLabel"];
+	        this.requestModel = source["requestModel"];
+	        this.sentModel = source["sentModel"];
+	        this.actualModel = source["actualModel"];
+	        this.reasoningEffort = source["reasoningEffort"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheWrite = source["cacheWrite"];
+	        this.cacheRead = source["cacheRead"];
+	        this.cacheHitRate = source["cacheHitRate"];
+	        this.costUsd = source["costUsd"];
+	        this.savedCostUsd = source["savedCostUsd"];
+	        this.ttftSeconds = source["ttftSeconds"];
+	        this.durationSeconds = source["durationSeconds"];
+	        this.durationApprox = source["durationApprox"];
+	        this.tokensPerSec = source["tokensPerSec"];
+	        this.status = source["status"];
+	        this.rawStatus = source["rawStatus"];
+	        this.sessionId = source["sessionId"];
+	        this.stepIndex = source["stepIndex"];
+	        this.hasThinking = source["hasThinking"];
+	        this.thinkingChars = source["thinkingChars"];
+	        this.toolNames = source["toolNames"];
+	    }
+	}
+	export class RequestListResult {
+	    items: RequestRecord[];
+	    total: number;
+	    agents: string[];
+	    models: string[];
+	    lastSyncUnix: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequestListResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], RequestRecord);
+	        this.total = source["total"];
+	        this.agents = source["agents"];
+	        this.models = source["models"];
+	        this.lastSyncUnix = source["lastSyncUnix"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RequestQuery {
+	    rangeKey: string;
+	    agent: string;
+	    model: string;
+	    search: string;
+	    limit: number;
+	    offset: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequestQuery(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rangeKey = source["rangeKey"];
+	        this.agent = source["agent"];
+	        this.model = source["model"];
+	        this.search = source["search"];
+	        this.limit = source["limit"];
+	        this.offset = source["offset"];
+	    }
+	}
+	
+	export class SessionStepPoint {
+	    stepIndex: number;
+	    timestamp: number;
+	    model: string;
+	    inputTokens: number;
+	    cacheRead: number;
+	    contextTotal: number;
+	    outputTokens: number;
+	    cacheHitRate: number;
+	    costUsd: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SessionStepPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.stepIndex = source["stepIndex"];
+	        this.timestamp = source["timestamp"];
+	        this.model = source["model"];
+	        this.inputTokens = source["inputTokens"];
+	        this.cacheRead = source["cacheRead"];
+	        this.contextTotal = source["contextTotal"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheHitRate = source["cacheHitRate"];
+	        this.costUsd = source["costUsd"];
+	    }
+	}
+	export class SessionSummary {
+	    sessionId: string;
+	    agent: string;
+	    startTime: number;
+	    lastTime: number;
+	    requestCount: number;
+	    primaryModel: string;
+	    totalInput: number;
+	    totalOutput: number;
+	    totalCacheRead: number;
+	    peakContextTokens: number;
+	    avgCacheHitRate: number;
+	    totalCostUsd: number;
+	    steps: SessionStepPoint[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SessionSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionId = source["sessionId"];
+	        this.agent = source["agent"];
+	        this.startTime = source["startTime"];
+	        this.lastTime = source["lastTime"];
+	        this.requestCount = source["requestCount"];
+	        this.primaryModel = source["primaryModel"];
+	        this.totalInput = source["totalInput"];
+	        this.totalOutput = source["totalOutput"];
+	        this.totalCacheRead = source["totalCacheRead"];
+	        this.peakContextTokens = source["peakContextTokens"];
+	        this.avgCacheHitRate = source["avgCacheHitRate"];
+	        this.totalCostUsd = source["totalCostUsd"];
+	        this.steps = this.convertValues(source["steps"], SessionStepPoint);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+

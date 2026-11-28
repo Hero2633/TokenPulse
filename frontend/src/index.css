@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --tp-sidebar-bg: #ebedf0;
+    --tp-canvas-bg: #f4f6f9;
+    --tp-card-bg: #ffffff;
+    --tp-card-border: rgba(15, 23, 42, 0.055);
+    --tp-card-shadow: 0 2px 14px rgba(15, 23, 42, 0.035), 0 1px 2px rgba(15, 23, 42, 0.025);
+    --tp-card-shadow-hover: 0 6px 22px rgba(15, 23, 42, 0.065), 0 1px 3px rgba(15, 23, 42, 0.03);
+    --tp-text-primary: #111827;
+    --tp-text-secondary: #64748b;
+    --tp-text-muted: #94a3b8;
+    --tp-surface-subtle: #f1f5f9;
+    --tp-surface-pill: #e9edf3;
+    --tp-nav-active-bg: #dfe3e8;
+    --tp-accent: #007aff;
+    --tp-accent-hover: #0066d6;
+    --tp-accent-soft: #e8f2ff;
+    --tp-divider: rgba(15, 23, 42, 0.06);
+  }
+
+  .dark {
+    --tp-sidebar-bg: #12151c;
+    --tp-canvas-bg: #0c0f15;
+    --tp-card-bg: #171c26;
+    --tp-card-border: rgba(255, 255, 255, 0.065);
+    --tp-card-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+    --tp-card-shadow-hover: 0 8px 26px rgba(0, 0, 0, 0.38);
+    --tp-text-primary: #f1f5f9;
+    --tp-text-secondary: #94a3b8;
+    --tp-text-muted: #64748b;
+    --tp-surface-subtle: #1f2633;
+    --tp-surface-pill: #1e2532;
+    --tp-nav-active-bg: #232b3a;
+    --tp-accent: #3b82f6;
+    --tp-accent-hover: #2563eb;
+    --tp-accent-soft: rgba(59, 130, 246, 0.16);
+    --tp-divider: rgba(255, 255, 255, 0.065);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--tp-canvas-bg);
+    color: var(--tp-text-primary);
+    font-family: "Inter", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+}
+
+.wails-drag {
+  --wails-draggable: drag;
+}
+
+.wails-no-drag {
+  --wails-draggable: no-drag;
+}
+
+.bento-card {
+  background-color: var(--tp-card-bg);
+  border: 1px solid var(--tp-card-border);
+  border-radius: 20px;
+  box-shadow: var(--tp-card-shadow);
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.bento-card-interactive:hover {
+  box-shadow: var(--tp-card-shadow-hover);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 细腻现代滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.24);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.42);
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+}
+
+.animate-pulse-dot {
+  animation: pulse-dot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}

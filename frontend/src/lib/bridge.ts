@@ -1,0 +1,148 @@
+import type {
+  AppConfig,
+  DashboardStats,
+  RangeKey,
+  RequestListResult,
+  RequestQuery,
+  SessionSummary,
+} from '../types/api';
+
+declare global {
+  interface Window {
+    go?: {
+      main?: {
+        App?: {
+          GetDashboardStats(rangeKey: string): Promise<DashboardStats>;
+          QueryRequests(q: RequestQuery): Promise<RequestListResult>;
+          GetSessions(rangeKey: string): Promise<SessionSummary[]>;
+          GetConfig(): Promise<AppConfig>;
+          SaveConfig(cfg: AppConfig): Promise<void>;
+          ResetDefaultPricing(): Promise<AppConfig>;
+          ToggleWatch(enabled: boolean): Promise<boolean>;
+          ForceRefresh(): Promise<void>;
+          SelectBrainDirectory(): Promise<string>;
+          WindowToggleAlwaysOnTop(): Promise<boolean>;
+          WindowMinimize(): Promise<void>;
+          WindowToggleMaximize(): Promise<void>;
+          WindowClose(): Promise<void>;
+        };
+      };
+    };
+    runtime?: {
+      EventsOn(eventName: string, callback: (...data: unknown[]) => void): () => void;
+    };
+  }
+}
+
+function getApp() {
+  return window.go?.main?.App;
+}
+
+export const isWailsEnv = () => Boolean(getApp());
+
+export async function getDashboardStats(rangeKey: RangeKey): Promise<DashboardStats> {
+  const app = getApp();
+  if (!app) {
+    return {
+      rangeKey,
+      watchActive: true,
+      uptimeSeconds: 120,
+      totalRequests: 0,
+      activeSessions: 0,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalCacheWrite: 0,
+      totalCacheRead: 0,
+      totalTokens: 0,
+      peakInputTokens: 0,
+      peakOutputTokens: 0,
+      avgCacheHitRate: 0,
+      avgSpeedTokensPerS: 0,
+      totalCostUsd: 0,
+      totalSavedCostUsd: 0,
+      dailyBudgetUsd: 5,
+      inputSparkline: [],
+      outputSparkline: [],
+      modelDistributions: [],
+      recentModels: [],
+      dataSources: [],
+      lastUpdatedUnix: Date.now(),
+    };
+  }
+  return app.GetDashboardStats(rangeKey);
+}
+
+export async function queryRequests(q: RequestQuery): Promise<RequestListResult> {
+  const app = getApp();
+  if (!app) {
+    return { items: [], total: 0, agents: [], models: [], lastSyncUnix: Date.now() };
+  }
+  return app.QueryRequests(q);
+}
+
+export async function getSessions(rangeKey: RangeKey): Promise<SessionSummary[]> {
+  const app = getApp();
+  if (!app) return [];
+  return (await app.GetSessions(rangeKey)) ?? [];
+}
+
+export async function getConfig(): Promise<AppConfig | null> {
+  const app = getApp();
+  if (!app) return null;
+  return app.GetConfig();
+}
+
+export async function saveConfig(cfg: AppConfig): Promise<void> {
+  const app = getApp();
+  if (!app) return;
+  return app.SaveConfig(cfg);
+}
+
+export async function resetDefaultPricing(): Promise<AppConfig | null> {
+  const app = getApp();
+  if (!app) return null;
+  return app.ResetDefaultPricing();
+}
+
+export async function toggleWatch(enabled: boolean): Promise<boolean> {
+  const app = getApp();
+  if (!app) return enabled;
+  return app.ToggleWatch(enabled);
+}
+
+export async function forceRefresh(): Promise<void> {
+  const app = getApp();
+  if (!app) return;
+  return app.ForceRefresh();
+}
+
+export async function selectBrainDirectory(): Promise<string> {
+  const app = getApp();
+  if (!app) return '';
+  return app.SelectBrainDirectory();
+}
+
+export async function windowToggleAlwaysOnTop(): Promise<boolean> {
+  const app = getApp();
+  if (!app) return false;
+  return app.WindowToggleAlwaysOnTop();
+}
+
+export async function windowMinimize(): Promise<void> {
+  await getApp()?.WindowMinimize();
+}
+
+export async function windowToggleMaximize(): Promise<void> {
+  await getApp()?.WindowToggleMaximize();
+}
+
+export async function windowClose(): Promise<void> {
+  await getApp()?.WindowClose();
+}
+
+export function onDataUpdated(handler: () => void): () => void {
+  if (window.runtime?.EventsOn) {
+    return window.runtime.EventsOn('tokenpulse:updated', handler);
+  }
+  return () => {};
+}

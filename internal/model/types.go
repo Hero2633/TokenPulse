@@ -74,6 +74,53 @@ type ModelBreakdown struct {
 	SharePercent float64 `json:"sharePercent"`
 }
 
+// TimeBucket 表示按小时（今日）或按天（近7天/30天/全部）聚合的消费趋势桶。
+type TimeBucket struct {
+	Key          string  `json:"key"`
+	Label        string  `json:"label"`
+	InputTokens  int64   `json:"inputTokens"`
+	OutputTokens int64   `json:"outputTokens"`
+	CacheRead    int64   `json:"cacheRead"`
+	CacheWrite   int64   `json:"cacheWrite"`
+	TotalTokens  int64   `json:"totalTokens"`
+	CostUSD      float64 `json:"costUsd"`
+	Requests     int     `json:"requests"`
+}
+
+// AgentBreakdown 表示按 AI 工具维度聚合的消耗分布。
+type AgentBreakdown struct {
+	Agent        string  `json:"agent"`
+	Requests     int     `json:"requests"`
+	Sessions     int     `json:"sessions"`
+	TotalTokens  int64   `json:"totalTokens"`
+	CostUSD      float64 `json:"costUsd"`
+	SharePercent float64 `json:"sharePercent"`
+}
+
+// TopSessionItem 表示总览页展示的高消耗 Top 会话摘要。
+type TopSessionItem struct {
+	SessionID         string  `json:"sessionId"`
+	SessionTitle      string  `json:"sessionTitle"`
+	Agent             string  `json:"agent"`
+	PrimaryModel      string  `json:"primaryModel"`
+	RequestCount      int     `json:"requestCount"`
+	PeakContextTokens int64   `json:"peakContextTokens"`
+	AvgCacheHitRate   float64 `json:"avgCacheHitRate"`
+	TotalCostUSD      float64 `json:"totalCostUsd"`
+}
+
+// RollingWindowStats 表示近 5 小时滚动配额窗口内的实时消耗速率。
+type RollingWindowStats struct {
+	WindowHours  int     `json:"windowHours"`
+	Requests     int     `json:"requests"`
+	TotalTokens  int64   `json:"totalTokens"`
+	InputTokens  int64   `json:"inputTokens"`
+	OutputTokens int64   `json:"outputTokens"`
+	CacheRead    int64   `json:"cacheRead"`
+	CostUSD      float64 `json:"costUsd"`
+	TokensPerMin float64 `json:"tokensPerMin"`
+}
+
 // DataSourceStatus 描述单个 AI 工具数据源的接入与健康状态。
 type DataSourceStatus struct {
 	ID            string `json:"id"`            // antigravity / codex / claude-code
@@ -104,11 +151,17 @@ type DashboardStats struct {
 	PeakContextTokens   int64              `json:"peakContextTokens"`   // 单次最高上下文窗口 (input + cacheRead)
 	AvgCacheHitRate     float64            `json:"avgCacheHitRate"`     // 加权平均缓存命中率 (0~100)
 	AvgSpeedTokensPerS  float64            `json:"avgSpeedTokensPerS"`  // 平均估算输出速度
+	AvgDurationSeconds  float64            `json:"avgDurationSeconds"`  // 平均估算响应耗时
+	P95DurationSeconds  float64            `json:"p95DurationSeconds"`  // P95 估算响应耗时
 	TotalCostUSD        float64            `json:"totalCostUsd"`        // 范围内估算总费用
 	TotalSavedCostUSD   float64            `json:"totalSavedCostUsd"`   // 缓存节省估算费用
 	DailyBudgetUSD      float64            `json:"dailyBudgetUsd"`      // 参考日预算
 	InputSparkline      []SparkPoint       `json:"inputSparkline"`      // 新增输入趋势微图
 	OutputSparkline     []SparkPoint       `json:"outputSparkline"`     // 输出趋势微图
+	TimeSeries          []TimeBucket       `json:"timeSeries"`          // 按小时或按天聚合的消费趋势
+	Rolling5h           RollingWindowStats `json:"rolling5h"`           // 近 5 小时滚动窗口消耗
+	AgentDistributions  []AgentBreakdown   `json:"agentDistributions"`  // 按 Agent 消耗分布
+	TopSessions         []TopSessionItem   `json:"topSessions"`         // 高消耗 Top 会话
 	ModelDistributions  []ModelBreakdown   `json:"modelDistributions"`  // 模型分布占比
 	RecentModels        []string           `json:"recentModels"`        // 近期调用模型列表
 	RecentRequests      []RequestRecord    `json:"recentRequests"`      // 最新 6 条请求动态
@@ -118,6 +171,7 @@ type DashboardStats struct {
 
 // SessionStepPoint 用于会话分析页绘制上下文膨胀与缓存命中轨迹。
 type SessionStepPoint struct {
+	RecordID        string  `json:"recordId"`
 	StepIndex       int     `json:"stepIndex"`
 	Timestamp       int64   `json:"timestamp"`
 	Model           string  `json:"model"`

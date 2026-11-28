@@ -4,6 +4,7 @@ import type {
   RangeKey,
   RequestListResult,
   RequestQuery,
+  RequestRecord,
   SessionSummary,
 } from '../types/api';
 
@@ -15,6 +16,7 @@ declare global {
           GetDashboardStats(rangeKey: string): Promise<DashboardStats>;
           QueryRequests(q: RequestQuery): Promise<RequestListResult>;
           GetSessions(rangeKey: string): Promise<SessionSummary[]>;
+          GetRequestByID(id: string): Promise<RequestRecord | null>;
           GetConfig(): Promise<AppConfig>;
           SaveConfig(cfg: AppConfig): Promise<void>;
           ResetDefaultPricing(): Promise<AppConfig>;
@@ -64,11 +66,26 @@ export async function getDashboardStats(rangeKey: RangeKey): Promise<DashboardSt
       peakContextTokens: 0,
       avgCacheHitRate: 0,
       avgSpeedTokensPerS: 0,
+      avgDurationSeconds: 0,
+      p95DurationSeconds: 0,
       totalCostUsd: 0,
       totalSavedCostUsd: 0,
       dailyBudgetUsd: 5,
       inputSparkline: [],
       outputSparkline: [],
+      timeSeries: [],
+      rolling5h: {
+        windowHours: 5,
+        requests: 0,
+        totalTokens: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheRead: 0,
+        costUsd: 0,
+        tokensPerMin: 0,
+      },
+      agentDistributions: [],
+      topSessions: [],
       modelDistributions: [],
       recentModels: [],
       recentRequests: [],
@@ -91,6 +108,12 @@ export async function getSessions(rangeKey: RangeKey): Promise<SessionSummary[]>
   const app = getApp();
   if (!app) return [];
   return (await app.GetSessions(rangeKey)) ?? [];
+}
+
+export async function getRequestByID(id: string): Promise<RequestRecord | null> {
+  const app = getApp();
+  if (!app) return null;
+  return app.GetRequestByID(id);
 }
 
 export async function getConfig(): Promise<AppConfig | null> {

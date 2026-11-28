@@ -66,6 +66,11 @@ func (a *App) GetSessions(rangeKey string) []model.SessionSummary {
 	return a.store.GetSessions(rangeKey)
 }
 
+// GetRequestByID 按 ID 获取单条完整请求记录。
+func (a *App) GetRequestByID(id string) *model.RequestRecord {
+	return a.store.GetRequestByID(id)
+}
+
 // GetConfig 获取当前本地配置与定价表。
 func (a *App) GetConfig() model.AppConfig {
 	return a.store.GetConfig()

@@ -64,6 +64,49 @@ export interface ModelBreakdown {
   sharePercent: number;
 }
 
+export interface TimeBucket {
+  key: string;
+  label: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+  costUsd: number;
+  requests: number;
+}
+
+export interface AgentBreakdown {
+  agent: string;
+  requests: number;
+  sessions: number;
+  totalTokens: number;
+  costUsd: number;
+  sharePercent: number;
+}
+
+export interface TopSessionItem {
+  sessionId: string;
+  sessionTitle: string;
+  agent: string;
+  primaryModel: string;
+  requestCount: number;
+  peakContextTokens: number;
+  avgCacheHitRate: number;
+  totalCostUsd: number;
+}
+
+export interface RollingWindowStats {
+  windowHours: number;
+  requests: number;
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  costUsd: number;
+  tokensPerMin: number;
+}
+
 export interface DataSourceStatus {
   id: string;
   name: string;
@@ -92,11 +135,17 @@ export interface DashboardStats {
   peakContextTokens: number;
   avgCacheHitRate: number;
   avgSpeedTokensPerS: number;
+  avgDurationSeconds: number;
+  p95DurationSeconds: number;
   totalCostUsd: number;
   totalSavedCostUsd: number;
   dailyBudgetUsd: number;
   inputSparkline: SparkPoint[];
   outputSparkline: SparkPoint[];
+  timeSeries: TimeBucket[];
+  rolling5h: RollingWindowStats;
+  agentDistributions: AgentBreakdown[];
+  topSessions: TopSessionItem[];
   modelDistributions: ModelBreakdown[];
   recentModels: string[];
   recentRequests: RequestRecord[];
@@ -105,6 +154,7 @@ export interface DashboardStats {
 }
 
 export interface SessionStepPoint {
+  recordId: string;
   stepIndex: number;
   timestamp: number;
   model: string;

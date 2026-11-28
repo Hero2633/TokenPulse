@@ -1,20 +1,36 @@
-import { Check, ChevronDown, Copy, Layers, Sparkles } from 'lucide-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Layers,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentIcon } from '../components/AgentIcon';
-import { getSessions } from '../lib/bridge';
+import { RequestDrawer } from '../components/RequestDrawer';
+import { getRequestByID, getSessions } from '../lib/bridge';
 import {
   formatCost,
   formatDateTime,
   formatPercent,
+  formatTimeShort,
   formatTokensCompact,
   getCacheHitStyle,
   shortSessionId,
 } from '../lib/format';
-import type { RangeKey, SessionSummary } from '../types/api';
+import type {
+  RangeKey,
+  RequestRecord,
+  SessionStepPoint,
+  SessionSummary,
+} from '../types/api';
 
 interface SessionsPageProps {
   rangeKey: RangeKey;
   refreshTick: number;
+  initialSessionId?: string;
 }
 
 function displaySessionTitle(s: SessionSummary): string {
@@ -26,12 +42,32 @@ function displaySessionTitle(s: SessionSummary): string {
 export const SessionsPage = memo(function SessionsPage({
   rangeKey,
   refreshTick,
+  initialSessionId,
 }: SessionsPageProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedId, setSelectedId] = useState<string>(initialSessionId || '');
   const [agentFilter, setAgentFilter] = useState<string>('');
   const [collapsedAgents, setCollapsedAgents] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState(false);
+
+  // 上下文条形图交互状态：悬浮预览 + 点击锁定 + 双向联动表格
+  const [hoveredStep, setHoveredStep] = useState<{
+    step: SessionStepPoint;
+    leftPct: number;
+  } | null>(null);
+  const [selectedStepIdx, setSelectedStepIdx] = useState<number | null>(null);
+  const [drawerRecord, setDrawerRecord] = useState<RequestRecord | null>(null);
+
+  const chartBoxRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map());
+  const barRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+
+  useEffect(() => {
+    if (initialSessionId) {
+      setSelectedId(initialSessionId);
+      setSelectedStepIdx(null);
+    }
+  }, [initialSessionId]);
 
   useEffect(() => {
     let alive = true;
@@ -47,6 +83,12 @@ export const SessionsPage = memo(function SessionsPage({
     };
   }, [rangeKey, refreshTick, selectedId]);
 
+  // 切换会话时清除旧步序选中
+  useEffect(() => {
+    setSelectedStepIdx(null);
+    setHoveredStep(null);
+  }, [selectedId]);
+
   const allAgents = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of sessions) {
@@ -56,7 +98,6 @@ export const SessionsPage = memo(function SessionsPage({
     return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
   }, [sessions]);
 
-  // 按 Agent 工具分组（组内保持按最近活跃时间倒序）
   const groupedSessions = useMemo(() => {
     const groups = new Map<
       string,
@@ -88,6 +129,11 @@ export const SessionsPage = memo(function SessionsPage({
     : 1;
   const activeHitStyle = active ? getCacheHitStyle(active.avgCacheHitRate) : null;
 
+  const selectedStepObj = useMemo(() => {
+    if (!active || selectedStepIdx === null) return null;
+    return active.steps.find((s) => s.stepIndex === selectedStepIdx) ?? null;
+  }, [active, selectedStepIdx]);
+
   const toggleGroup = (agent: string) => {
     setCollapsedAgents((prev) => ({ ...prev, [agent]: !prev[agent] }));
   };
@@ -98,6 +144,50 @@ export const SessionsPage = memo(function SessionsPage({
     window.setTimeout(() => setCopiedId(false), 1500);
   };
 
+  // 点击条形图柱子：锁定高亮并自动滚动下方表格到对应行
+  const handleSelectBar = (step: SessionStepPoint) => {
+    if (selectedStepIdx === step.stepIndex) {
+      setSelectedStepIdx(null);
+      return;
+    }
+    setSelectedStepIdx(step.stepIndex);
+    const rowEl = rowRefs.current.get(step.stepIndex);
+    if (rowEl) {
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+
+  // 反向点击下方步骤表某一行：同步选中并滚动上方对应柱子到视野内
+  const handleSelectRow = (step: SessionStepPoint) => {
+    setSelectedStepIdx(step.stepIndex);
+    const barEl = barRefs.current.get(step.stepIndex);
+    if (barEl) {
+      barEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  };
+
+  const handleOpenStepDetail = async (step: SessionStepPoint) => {
+    if (!step.recordId) return;
+    const rec = await getRequestByID(step.recordId);
+    if (rec) setDrawerRecord(rec);
+  };
+
+  const handleBarHover = (step: SessionStepPoint, el: HTMLButtonElement) => {
+    const box = chartBoxRef.current;
+    if (!box) {
+      setHoveredStep({ step, leftPct: 50 });
+      return;
+    }
+    const boxRect = box.getBoundingClientRect();
+    const barRect = el.getBoundingClientRect();
+    const center = barRect.left + barRect.width / 2 - boxRect.left;
+    const pct = boxRect.width > 0 ? (center / boxRect.width) * 100 : 50;
+    setHoveredStep({ step, leftPct: Math.min(82, Math.max(18, pct)) });
+  };
+
+  const previewStep = hoveredStep?.step ?? null;
+  const previewHit = previewStep ? getCacheHitStyle(previewStep.cacheHitRate) : null;
+
   return (
     <div className="h-full flex flex-col px-7 pb-6 pt-1 gap-4 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
@@ -106,11 +196,10 @@ export const SessionsPage = memo(function SessionsPage({
             会话分析
           </h1>
           <p className="text-[12px] text-[var(--tp-text-muted)] mt-0.5">
-            按 Agent 分组管理对话，追踪上下文窗口增长与缓存命中轨迹
+            按 Agent 分组管理对话，悬浮或点击条形图即可查看并联动定位具体步序
           </p>
         </div>
 
-        {/* Agent 快速筛选胶囊 */}
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
@@ -157,7 +246,6 @@ export const SessionsPage = memo(function SessionsPage({
               const collapsed = Boolean(collapsedAgents[group.agent]);
               return (
                 <div key={group.agent} className="space-y-1.5">
-                  {/* Agent 分组头 */}
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.agent)}
@@ -237,7 +325,7 @@ export const SessionsPage = memo(function SessionsPage({
           </div>
         </div>
 
-        {/* 右侧：选中会话详情与上下文增长轨 */}
+        {/* 右侧：选中会话详情与可交互上下文增长轨迹 */}
         <div className="bento-card col-span-12 lg:col-span-8 flex flex-col overflow-hidden p-5 gap-4">
           {active && activeHitStyle ? (
             <>
@@ -303,12 +391,38 @@ export const SessionsPage = memo(function SessionsPage({
                 </div>
               </div>
 
+              {/* 上下文增长条形图：自定义悬浮浮卡 + 点击锁定联动 */}
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-[var(--tp-accent)]" />
-                    上下文增长轨迹
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-[var(--tp-accent)]" />
+                      上下文增长轨迹
+                    </span>
+                    {selectedStepObj && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--tp-accent-soft)] text-[var(--tp-accent)] text-[11.5px] font-medium tabular-nums">
+                        <span>已选 #{selectedStepObj.stepIndex}</span>
+                        <span>·</span>
+                        <span>上下文 {formatTokensCompact(selectedStepObj.contextTotal)}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenStepDetail(selectedStepObj)}
+                          className="ml-1 inline-flex items-center gap-0.5 underline hover:opacity-80 cursor-pointer"
+                        >
+                          详情 <ExternalLink className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStepIdx(null)}
+                          title="取消选中"
+                          className="ml-0.5 hover:opacity-70 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-center gap-3 text-[11px] text-[var(--tp-text-secondary)]">
                     <span className="inline-flex items-center gap-1">
                       <span className="w-2.5 h-2.5 rounded-sm bg-[#007AFF]" /> 缓存读取
@@ -319,35 +433,112 @@ export const SessionsPage = memo(function SessionsPage({
                   </div>
                 </div>
 
-                <div className="h-44 rounded-2xl bg-[var(--tp-surface-subtle)] p-4 flex items-end gap-2 overflow-x-auto">
-                  {active.steps.map((st) => {
-                    const totalH = Math.max(8, (st.contextTotal / maxCtx) * 100);
-                    const cacheRatio =
-                      st.contextTotal > 0 ? (st.cacheRead / st.contextTotal) * 100 : 0;
-                    return (
-                      <div
-                        key={st.stepIndex}
-                        className="flex-1 min-w-[26px] max-w-[44px] h-full flex flex-col justify-end items-center gap-1.5"
-                        title={`步序 #${st.stepIndex}\n上下文总量: ${st.contextTotal.toLocaleString()}\n缓存读取: ${st.cacheRead.toLocaleString()}\n新增输入: ${st.inputTokens.toLocaleString()}\n输出: ${st.outputTokens.toLocaleString()}`}
-                      >
-                        <div
-                          className="w-full rounded-t-lg overflow-hidden flex flex-col justify-end bg-[#6366F1]/85"
-                          style={{ height: `${totalH}%` }}
-                        >
-                          <div
-                            className="w-full bg-[#007AFF]"
-                            style={{ height: `${cacheRatio}%` }}
-                          />
-                        </div>
-                        <span className="text-[10px] text-[var(--tp-text-muted)] tabular-nums">
-                          #{st.stepIndex}
+                <div
+                  ref={chartBoxRef}
+                  onMouseLeave={() => setHoveredStep(null)}
+                  className="relative h-52 rounded-2xl bg-[var(--tp-surface-subtle)] pt-14 px-3 pb-2 flex flex-col justify-end"
+                >
+                  {/* 现代悬浮数据浮卡（即时显示，无原生 title 延迟） */}
+                  {previewStep && previewHit && hoveredStep && (
+                    <div
+                      style={{
+                        left: `${hoveredStep.leftPct}%`,
+                        transform: 'translateX(-50%)',
+                        backgroundColor: 'var(--tp-card-bg)',
+                        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.24)',
+                      }}
+                      className="pointer-events-none absolute top-2 z-20 px-3 py-2 rounded-xl border border-[var(--tp-divider)] text-[11.5px] whitespace-nowrap tabular-nums"
+                    >
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="font-semibold text-[var(--tp-text-primary)]">
+                          步序 #{previewStep.stepIndex}
+                          <span className="ml-1.5 font-normal text-[var(--tp-text-muted)]">
+                            {formatTimeShort(previewStep.timestamp)}
+                          </span>
+                        </span>
+                        <span className={`px-1.5 py-0.2 rounded-full text-[10.5px] font-semibold ${previewHit.badgeClass}`}>
+                          命中 {formatPercent(previewStep.cacheHitRate)}
                         </span>
                       </div>
-                    );
-                  })}
+                      <div className="mt-1 flex items-center gap-3 text-[var(--tp-text-secondary)]">
+                        <span>
+                          上下文 <strong className="text-[var(--tp-text-primary)]">{formatTokensCompact(previewStep.contextTotal)}</strong>
+                        </span>
+                        <span>缓存 {formatTokensCompact(previewStep.cacheRead)}</span>
+                        <span>输入 {formatTokensCompact(previewStep.inputTokens)}</span>
+                        <span>输出 {formatTokensCompact(previewStep.outputTokens)}</span>
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          {formatCost(previewStep.costUsd)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 可横向滚动的柱状列表 */}
+                  <div className="flex-1 flex items-end gap-1.5 overflow-x-auto pb-1">
+                    {active.steps.map((st) => {
+                      const totalH = Math.max(10, (st.contextTotal / maxCtx) * 100);
+                      const cacheRatio =
+                        st.contextTotal > 0 ? (st.cacheRead / st.contextTotal) * 100 : 0;
+                      const isSelected = selectedStepIdx === st.stepIndex;
+                      const isHovered = hoveredStep?.step.stepIndex === st.stepIndex;
+                      const dimmed =
+                        selectedStepIdx !== null && !isSelected && !isHovered;
+
+                      return (
+                        <button
+                          key={st.stepIndex}
+                          ref={(el) => {
+                            if (el) barRefs.current.set(st.stepIndex, el);
+                            else barRefs.current.delete(st.stepIndex);
+                          }}
+                          type="button"
+                          onMouseEnter={(e) => handleBarHover(st, e.currentTarget)}
+                          onClick={() => handleSelectBar(st)}
+                          className="flex-1 min-w-[26px] max-w-[42px] h-full flex flex-col justify-end items-center gap-1.5 cursor-pointer outline-none group"
+                        >
+                          <div className="w-full flex-1 flex flex-col justify-end items-center">
+                            {isSelected && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--tp-accent)] mb-1 shrink-0" />
+                            )}
+                            <div
+                              style={{ height: `${totalH}%` }}
+                              className={`w-full rounded-t-lg overflow-hidden flex flex-col justify-end bg-[#6366F1]/85 transition-opacity duration-150 ${
+                                isSelected
+                                  ? 'ring-2 ring-[var(--tp-accent)] ring-offset-1 ring-offset-[var(--tp-surface-subtle)] opacity-100'
+                                  : dimmed
+                                    ? 'opacity-40'
+                                    : isHovered
+                                      ? 'brightness-115 opacity-100'
+                                      : 'opacity-95'
+                              }`}
+                            >
+                              <div
+                                className="w-full bg-[#007AFF]"
+                                style={{ height: `${cacheRatio}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <span
+                            className={`text-[10px] px-1 rounded tabular-nums transition-colors ${
+                              isSelected
+                                ? 'bg-[var(--tp-accent)] text-white font-semibold'
+                                : isHovered
+                                  ? 'text-[var(--tp-accent)] font-semibold'
+                                  : 'text-[var(--tp-text-muted)]'
+                            }`}
+                          >
+                            #{st.stepIndex}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
+              {/* 逐步骤明细表（与上方条形图双向联动，双击或点右侧按钮看详情抽屉） */}
               <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-[var(--tp-divider)]">
                 <table className="w-full text-left border-collapse text-[12.5px]">
                   <thead className="sticky top-0 bg-[var(--tp-card-bg)] border-b border-[var(--tp-divider)] text-[var(--tp-text-secondary)]">
@@ -359,14 +550,28 @@ export const SessionsPage = memo(function SessionsPage({
                       <th className="py-2.5 px-3 text-right">输出</th>
                       <th className="py-2.5 px-3 text-right">命中率</th>
                       <th className="py-2.5 px-3 text-right">费用</th>
+                      <th className="py-2.5 px-3 text-right">详情</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--tp-divider)] tabular-nums">
                     {active.steps.map((st) => {
                       const stHit = getCacheHitStyle(st.cacheHitRate);
+                      const isRowSelected = selectedStepIdx === st.stepIndex;
                       return (
-                        <tr key={st.stepIndex} className="hover:bg-[var(--tp-surface-subtle)]/60">
-                          <td className="py-2 px-3 font-mono text-[var(--tp-text-muted)]">
+                        <tr
+                          key={st.stepIndex}
+                          ref={(el) => {
+                            if (el) rowRefs.current.set(st.stepIndex, el);
+                            else rowRefs.current.delete(st.stepIndex);
+                          }}
+                          onClick={() => handleSelectRow(st)}
+                          className={`transition-colors cursor-pointer ${
+                            isRowSelected
+                              ? 'bg-[var(--tp-accent-soft)]/80'
+                              : 'hover:bg-[var(--tp-surface-subtle)]/60'
+                          }`}
+                        >
+                          <td className="py-2 px-3 font-mono font-semibold text-[var(--tp-text-primary)]">
                             #{st.stepIndex}
                           </td>
                           <td className="py-2 px-3 font-mono text-[var(--tp-text-primary)]">
@@ -389,6 +594,19 @@ export const SessionsPage = memo(function SessionsPage({
                           <td className="py-2 px-3 text-right text-emerald-600 dark:text-emerald-400 font-medium">
                             {formatCost(st.costUsd)}
                           </td>
+                          <td className="py-2 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleOpenStepDetail(st);
+                              }}
+                              title="查看该步请求详情"
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-lg text-[var(--tp-text-muted)] hover:text-[var(--tp-accent)] hover:bg-[var(--tp-surface-subtle)] cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
@@ -404,6 +622,8 @@ export const SessionsPage = memo(function SessionsPage({
           )}
         </div>
       </div>
+
+      <RequestDrawer record={drawerRecord} onClose={() => setDrawerRecord(null)} />
     </div>
   );
 });

@@ -32,11 +32,26 @@ const emptyStats: DashboardStats = {
   peakContextTokens: 0,
   avgCacheHitRate: 0,
   avgSpeedTokensPerS: 0,
+  avgDurationSeconds: 0,
+  p95DurationSeconds: 0,
   totalCostUsd: 0,
   totalSavedCostUsd: 0,
   dailyBudgetUsd: 5,
   inputSparkline: [],
   outputSparkline: [],
+  timeSeries: [],
+  rolling5h: {
+    windowHours: 5,
+    requests: 0,
+    totalTokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    costUsd: 0,
+    tokensPerMin: 0,
+  },
+  agentDistributions: [],
+  topSessions: [],
   modelDistributions: [],
   recentModels: [],
   recentRequests: [],
@@ -46,13 +61,13 @@ const emptyStats: DashboardStats = {
 
 export function App() {
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
+  const [focusSessionId, setFocusSessionId] = useState<string>('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [rangeKey, setRangeKey] = useState<RangeKey>('all');
   const [stats, setStats] = useState<DashboardStats>(emptyStats);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [darkMode, setDarkMode] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
@@ -78,7 +93,6 @@ export function App() {
     };
   }, [rangeKey, refreshTick]);
 
-  // 仅在后端文件监听确实发现新日志变更时刷新，彻底移除无意义的每秒整树重渲染
   useEffect(() => {
     return onDataUpdated(() => {
       setRefreshTick((t) => t + 1);
@@ -95,12 +109,7 @@ export function App() {
   }, []);
 
   const handleForceRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await forceRefresh();
-    } finally {
-      window.setTimeout(() => setRefreshing(false), 260);
-    }
+    await forceRefresh();
   }, []);
 
   const handleToggleDarkMode = useCallback(() => {
@@ -119,6 +128,11 @@ export function App() {
   const handleConfigSaved = useCallback((cfg: AppConfig) => {
     setConfig(cfg);
     setRefreshTick((t) => t + 1);
+  }, []);
+
+  const handleOpenSession = useCallback((sessionId: string) => {
+    setFocusSessionId(sessionId);
+    setActivePage('sessions');
   }, []);
 
   return (
@@ -148,11 +162,10 @@ export function App() {
               rangeKey={rangeKey}
               onRangeChange={setRangeKey}
               onToggleWatch={(v) => void handleToggleWatch(v)}
-              onForceRefresh={() => void handleForceRefresh()}
-              refreshing={refreshing}
               darkMode={darkMode}
               onToggleDarkMode={handleToggleDarkMode}
               onNavigate={setActivePage}
+              onOpenSession={handleOpenSession}
             />
           )}
           {activePage === 'requests' && (
@@ -164,7 +177,11 @@ export function App() {
             />
           )}
           {activePage === 'sessions' && (
-            <SessionsPage rangeKey={rangeKey} refreshTick={refreshTick} />
+            <SessionsPage
+              rangeKey={rangeKey}
+              refreshTick={refreshTick}
+              initialSessionId={focusSessionId}
+            />
           )}
           {activePage === 'pricing' && (
             <PricingPage config={config} onConfigSaved={handleConfigSaved} />

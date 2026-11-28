@@ -1,5 +1,27 @@
 export namespace model {
 	
+	export class AgentBreakdown {
+	    agent: string;
+	    requests: number;
+	    sessions: number;
+	    totalTokens: number;
+	    costUsd: number;
+	    sharePercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AgentBreakdown(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent = source["agent"];
+	        this.requests = source["requests"];
+	        this.sessions = source["sessions"];
+	        this.totalTokens = source["totalTokens"];
+	        this.costUsd = source["costUsd"];
+	        this.sharePercent = source["sharePercent"];
+	    }
+	}
 	export class PricingRule {
 	    modelPattern: string;
 	    displayName: string;
@@ -184,6 +206,86 @@ export namespace model {
 	        this.sharePercent = source["sharePercent"];
 	    }
 	}
+	export class TopSessionItem {
+	    sessionId: string;
+	    sessionTitle: string;
+	    agent: string;
+	    primaryModel: string;
+	    requestCount: number;
+	    peakContextTokens: number;
+	    avgCacheHitRate: number;
+	    totalCostUsd: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TopSessionItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionId = source["sessionId"];
+	        this.sessionTitle = source["sessionTitle"];
+	        this.agent = source["agent"];
+	        this.primaryModel = source["primaryModel"];
+	        this.requestCount = source["requestCount"];
+	        this.peakContextTokens = source["peakContextTokens"];
+	        this.avgCacheHitRate = source["avgCacheHitRate"];
+	        this.totalCostUsd = source["totalCostUsd"];
+	    }
+	}
+	export class RollingWindowStats {
+	    windowHours: number;
+	    requests: number;
+	    totalTokens: number;
+	    inputTokens: number;
+	    outputTokens: number;
+	    cacheRead: number;
+	    costUsd: number;
+	    tokensPerMin: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RollingWindowStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.windowHours = source["windowHours"];
+	        this.requests = source["requests"];
+	        this.totalTokens = source["totalTokens"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheRead = source["cacheRead"];
+	        this.costUsd = source["costUsd"];
+	        this.tokensPerMin = source["tokensPerMin"];
+	    }
+	}
+	export class TimeBucket {
+	    key: string;
+	    label: string;
+	    inputTokens: number;
+	    outputTokens: number;
+	    cacheRead: number;
+	    cacheWrite: number;
+	    totalTokens: number;
+	    costUsd: number;
+	    requests: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TimeBucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.label = source["label"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	        this.cacheRead = source["cacheRead"];
+	        this.cacheWrite = source["cacheWrite"];
+	        this.totalTokens = source["totalTokens"];
+	        this.costUsd = source["costUsd"];
+	        this.requests = source["requests"];
+	    }
+	}
 	export class SparkPoint {
 	    label: string;
 	    value: number;
@@ -214,11 +316,17 @@ export namespace model {
 	    peakContextTokens: number;
 	    avgCacheHitRate: number;
 	    avgSpeedTokensPerS: number;
+	    avgDurationSeconds: number;
+	    p95DurationSeconds: number;
 	    totalCostUsd: number;
 	    totalSavedCostUsd: number;
 	    dailyBudgetUsd: number;
 	    inputSparkline: SparkPoint[];
 	    outputSparkline: SparkPoint[];
+	    timeSeries: TimeBucket[];
+	    rolling5h: RollingWindowStats;
+	    agentDistributions: AgentBreakdown[];
+	    topSessions: TopSessionItem[];
 	    modelDistributions: ModelBreakdown[];
 	    recentModels: string[];
 	    recentRequests: RequestRecord[];
@@ -246,11 +354,17 @@ export namespace model {
 	        this.peakContextTokens = source["peakContextTokens"];
 	        this.avgCacheHitRate = source["avgCacheHitRate"];
 	        this.avgSpeedTokensPerS = source["avgSpeedTokensPerS"];
+	        this.avgDurationSeconds = source["avgDurationSeconds"];
+	        this.p95DurationSeconds = source["p95DurationSeconds"];
 	        this.totalCostUsd = source["totalCostUsd"];
 	        this.totalSavedCostUsd = source["totalSavedCostUsd"];
 	        this.dailyBudgetUsd = source["dailyBudgetUsd"];
 	        this.inputSparkline = this.convertValues(source["inputSparkline"], SparkPoint);
 	        this.outputSparkline = this.convertValues(source["outputSparkline"], SparkPoint);
+	        this.timeSeries = this.convertValues(source["timeSeries"], TimeBucket);
+	        this.rolling5h = this.convertValues(source["rolling5h"], RollingWindowStats);
+	        this.agentDistributions = this.convertValues(source["agentDistributions"], AgentBreakdown);
+	        this.topSessions = this.convertValues(source["topSessions"], TopSessionItem);
 	        this.modelDistributions = this.convertValues(source["modelDistributions"], ModelBreakdown);
 	        this.recentModels = source["recentModels"];
 	        this.recentRequests = this.convertValues(source["recentRequests"], RequestRecord);
@@ -340,7 +454,9 @@ export namespace model {
 	    }
 	}
 	
+	
 	export class SessionStepPoint {
+	    recordId: string;
 	    stepIndex: number;
 	    timestamp: number;
 	    model: string;
@@ -357,6 +473,7 @@ export namespace model {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.recordId = source["recordId"];
 	        this.stepIndex = source["stepIndex"];
 	        this.timestamp = source["timestamp"];
 	        this.model = source["model"];
@@ -424,6 +541,8 @@ export namespace model {
 		    return a;
 		}
 	}
+	
+	
 
 }
 

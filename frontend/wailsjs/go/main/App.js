@@ -14,6 +14,10 @@ export function GetDashboardStats(arg1) {
   return window['go']['main']['App']['GetDashboardStats'](arg1);
 }
 
+export function GetRequestByID(arg1) {
+  return window['go']['main']['App']['GetRequestByID'](arg1);
+}
+
 export function GetSessions(arg1) {
   return window['go']['main']['App']['GetSessions'](arg1);
 }

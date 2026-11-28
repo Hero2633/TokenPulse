@@ -24,7 +24,7 @@ const navItems: Array<{
   label: string;
   icon: typeof LayoutGrid;
 }> = [
-  { id: 'dashboard', label: '概览', icon: LayoutGrid },
+  { id: 'dashboard', label: '总览', icon: LayoutGrid },
   { id: 'requests', label: '请求日志', icon: ArrowUpDown },
   { id: 'sessions', label: '会话分析', icon: MessageSquareText },
   { id: 'pricing', label: '模型定价', icon: Coins },

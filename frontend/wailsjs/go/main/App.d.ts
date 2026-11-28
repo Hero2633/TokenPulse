@@ -8,6 +8,8 @@ export function GetConfig():Promise<model.AppConfig>;
 
 export function GetDashboardStats(arg1:string):Promise<model.DashboardStats>;
 
+export function GetRequestByID(arg1:string):Promise<model.RequestRecord>;
+
 export function GetSessions(arg1:string):Promise<Array<model.SessionSummary>>;
 
 export function QueryRequests(arg1:model.RequestQuery):Promise<model.RequestListResult>;

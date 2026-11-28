@@ -236,9 +236,13 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 
 	sessionSet := make(map[string]struct{})
 	modelMap := make(map[string]*model.ModelBreakdown)
+	agentMap := make(map[string]*model.AgentBreakdown)
+	agentSessions := make(map[string]map[string]struct{})
 	recentModelsSeen := make(map[string]struct{})
 	var speedSum float64
 	var speedCount int
+	var durations []float64
+	var durationSum float64
 
 	for _, r := range filtered {
 		stats.TotalRequests++
@@ -263,7 +267,12 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 			speedSum += *r.TokensPerSec
 			speedCount++
 		}
+		if r.DurationSeconds != nil && *r.DurationSeconds > 0 {
+			durations = append(durations, *r.DurationSeconds)
+			durationSum += *r.DurationSeconds
+		}
 
+		// 按模型聚合
 		mKey := r.SentModel
 		if mKey == "" {
 			mKey = r.ActualModel
@@ -276,12 +285,29 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 			mb = &model.ModelBreakdown{Model: mKey}
 			modelMap[mKey] = mb
 		}
+		recTotal := r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
 		mb.Requests++
 		mb.InputTokens += r.InputTokens
 		mb.OutputTokens += r.OutputTokens
 		mb.CacheRead += r.CacheRead
-		mb.TotalTokens += r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
+		mb.TotalTokens += recTotal
 		mb.CostUSD += r.CostUSD
+
+		// 按 Agent 聚合
+		agKey := r.Agent
+		if agKey == "" {
+			agKey = "Unknown"
+		}
+		ab, ok := agentMap[agKey]
+		if !ok {
+			ab = &model.AgentBreakdown{Agent: agKey}
+			agentMap[agKey] = ab
+			agentSessions[agKey] = make(map[string]struct{})
+		}
+		ab.Requests++
+		ab.TotalTokens += recTotal
+		ab.CostUSD += r.CostUSD
+		agentSessions[agKey][r.SessionID] = struct{}{}
 
 		if _, seen := recentModelsSeen[r.ActualModel]; !seen && r.ActualModel != "" {
 			recentModelsSeen[r.ActualModel] = struct{}{}
@@ -297,8 +323,14 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 	if speedCount > 0 {
 		stats.AvgSpeedTokensPerS = speedSum / float64(speedCount)
 	}
+	if len(durations) > 0 {
+		stats.AvgDurationSeconds = durationSum / float64(len(durations))
+		sort.Float64s(durations)
+		p95Idx := int(float64(len(durations)-1) * 0.95)
+		stats.P95DurationSeconds = durations[p95Idx]
+	}
 
-	// 模型分布按总 Token 降序排列
+	// 模型分布按费用优先、总 Token 其次降序排列
 	for _, mb := range modelMap {
 		if stats.TotalTokens > 0 {
 			mb.SharePercent = float64(mb.TotalTokens) / float64(stats.TotalTokens) * 100.0
@@ -306,8 +338,30 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		stats.ModelDistributions = append(stats.ModelDistributions, *mb)
 	}
 	sort.Slice(stats.ModelDistributions, func(i, j int) bool {
+		if stats.ModelDistributions[i].CostUSD != stats.ModelDistributions[j].CostUSD {
+			return stats.ModelDistributions[i].CostUSD > stats.ModelDistributions[j].CostUSD
+		}
 		return stats.ModelDistributions[i].TotalTokens > stats.ModelDistributions[j].TotalTokens
 	})
+
+	// Agent 分布
+	for agKey, ab := range agentMap {
+		ab.Sessions = len(agentSessions[agKey])
+		if stats.TotalTokens > 0 {
+			ab.SharePercent = float64(ab.TotalTokens) / float64(stats.TotalTokens) * 100.0
+		}
+		stats.AgentDistributions = append(stats.AgentDistributions, *ab)
+	}
+	sort.Slice(stats.AgentDistributions, func(i, j int) bool {
+		return stats.AgentDistributions[i].TotalTokens > stats.AgentDistributions[j].TotalTokens
+	})
+
+	// 时间趋势聚合（今日按小时，其余按天）
+	stats.TimeSeries = buildTimeSeries(filtered, stats.RangeKey)
+	// 近 5 小时滚动配额窗口统计（基于全量记录计算，不受周期筛选影响）
+	stats.Rolling5h = buildRollingWindow(allRecs, 5)
+	// 高消耗 Top 5 会话
+	stats.TopSessions = s.buildTopSessionsLocked(filtered, 5)
 
 	// 构造仪表盘趋势曲线数据（取按时间升序的最近 20 条请求）
 	stats.InputSparkline, stats.OutputSparkline = buildSparklines(filtered)
@@ -449,6 +503,7 @@ func (s *Store) GetSessions(rangeKey string) []model.SessionSummary {
 			}
 			modelFreq[r.ActualModel]++
 			steps = append(steps, model.SessionStepPoint{
+				RecordID:     r.ID,
 				StepIndex:    r.StepIndex,
 				Timestamp:    r.Timestamp,
 				Model:        r.ActualModel,
@@ -494,6 +549,190 @@ func (s *Store) collectAllRecordsLocked() []model.RequestRecord {
 		return all[i].StepIndex > all[j].StepIndex
 	})
 	return all
+}
+
+// GetRequestByID 根据唯一 ID 返回单条完整请求记录（供会话页点击条形图打开详情抽屉）。
+func (s *Store) GetRequestByID(id string) *model.RequestRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, recs := range s.sessionRecs {
+		for i := range recs {
+			if recs[i].ID == id {
+				cp := recs[i]
+				return &cp
+			}
+		}
+	}
+	return nil
+}
+
+// buildTimeSeries 按时间粒度聚合消费趋势：today 按小时，其他范围按日期（自动补齐空桶）。
+func buildTimeSeries(recs []model.RequestRecord, rangeKey string) []model.TimeBucket {
+	now := time.Now()
+	buckets := make(map[string]*model.TimeBucket)
+	var keys []string
+
+	if rangeKey == "today" {
+		// 仅保留截至当前小时（至少 8 小时窗口）以保证图表紧凑饱满
+		endHour := now.Hour()
+		startHour := 0
+		if endHour >= 12 {
+			startHour = endHour - 11
+		}
+		for h := startHour; h <= endHour; h++ {
+			k := fmt.Sprintf("%02d", h)
+			keys = append(keys, k)
+			buckets[k] = &model.TimeBucket{Key: k, Label: fmt.Sprintf("%02d:00", h)}
+		}
+		for _, r := range recs {
+			t := time.UnixMilli(r.Timestamp).Local()
+			k := fmt.Sprintf("%02d", t.Hour())
+			b, ok := buckets[k]
+			if !ok {
+				b = &model.TimeBucket{Key: k, Label: fmt.Sprintf("%02d:00", t.Hour())}
+				buckets[k] = b
+				keys = append(keys, k)
+			}
+			addRecordToBucket(b, r)
+		}
+		sort.Strings(keys)
+	} else {
+		days := 7
+		if rangeKey == "30d" {
+			days = 14
+		}
+		if rangeKey == "all" {
+			// 全部模式：以实际有数据的日期为基准，至少覆盖最近 7 天
+			daySet := make(map[string]struct{})
+			for i := 6; i >= 0; i-- {
+				d := now.AddDate(0, 0, -i)
+				k := d.Format("2006-01-02")
+				daySet[k] = struct{}{}
+				buckets[k] = &model.TimeBucket{Key: k, Label: d.Format("01-02")}
+			}
+			for _, r := range recs {
+				d := time.UnixMilli(r.Timestamp).Local()
+				k := d.Format("2006-01-02")
+				b, ok := buckets[k]
+				if !ok {
+					b = &model.TimeBucket{Key: k, Label: d.Format("01-02")}
+					buckets[k] = b
+					daySet[k] = struct{}{}
+				}
+				addRecordToBucket(b, r)
+			}
+			for k := range daySet {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			if len(keys) > 14 {
+				keys = keys[len(keys)-14:]
+			}
+		} else {
+			for i := days - 1; i >= 0; i-- {
+				d := now.AddDate(0, 0, -i)
+				k := d.Format("2006-01-02")
+				keys = append(keys, k)
+				buckets[k] = &model.TimeBucket{Key: k, Label: d.Format("01-02")}
+			}
+			for _, r := range recs {
+				d := time.UnixMilli(r.Timestamp).Local()
+				k := d.Format("2006-01-02")
+				if b, ok := buckets[k]; ok {
+					addRecordToBucket(b, r)
+				}
+			}
+		}
+	}
+
+	out := make([]model.TimeBucket, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, *buckets[k])
+	}
+	return out
+}
+
+func addRecordToBucket(b *model.TimeBucket, r model.RequestRecord) {
+	b.InputTokens += r.InputTokens
+	b.OutputTokens += r.OutputTokens
+	b.CacheRead += r.CacheRead
+	b.CacheWrite += r.CacheWrite
+	b.TotalTokens += r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
+	b.CostUSD += r.CostUSD
+	b.Requests++
+}
+
+func buildRollingWindow(allRecs []model.RequestRecord, hours int) model.RollingWindowStats {
+	cutoff := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
+	win := model.RollingWindowStats{WindowHours: hours}
+	var earliest int64
+	for _, r := range allRecs {
+		if r.Timestamp < cutoff {
+			continue
+		}
+		win.Requests++
+		win.InputTokens += r.InputTokens
+		win.OutputTokens += r.OutputTokens
+		win.CacheRead += r.CacheRead
+		win.TotalTokens += r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
+		win.CostUSD += r.CostUSD
+		if earliest == 0 || r.Timestamp < earliest {
+			earliest = r.Timestamp
+		}
+	}
+	if win.TotalTokens > 0 && earliest > 0 {
+		elapsedMin := time.Since(time.UnixMilli(earliest)).Minutes()
+		if elapsedMin < 1 {
+			elapsedMin = 1
+		}
+		win.TokensPerMin = float64(win.TotalTokens) / elapsedMin
+	}
+	return win
+}
+
+func (s *Store) buildTopSessionsLocked(recs []model.RequestRecord, limit int) []model.TopSessionItem {
+	bySession := make(map[string][]model.RequestRecord)
+	for _, r := range recs {
+		bySession[r.SessionID] = append(bySession[r.SessionID], r)
+	}
+	items := make([]model.TopSessionItem, 0, len(bySession))
+	for sid, list := range bySession {
+		item := model.TopSessionItem{
+			SessionID:    sid,
+			SessionTitle: s.sessionTitles[sid],
+			Agent:        list[0].Agent,
+			RequestCount: len(list),
+		}
+		var inSum, cacheSum int64
+		modelFreq := make(map[string]int)
+		for _, r := range list {
+			inSum += r.InputTokens
+			cacheSum += r.CacheRead
+			item.TotalCostUSD += r.CostUSD
+			if ctx := r.InputTokens + r.CacheRead; ctx > item.PeakContextTokens {
+				item.PeakContextTokens = ctx
+			}
+			modelFreq[r.ActualModel]++
+		}
+		if inSum+cacheSum > 0 {
+			item.AvgCacheHitRate = float64(cacheSum) / float64(inSum+cacheSum) * 100.0
+		}
+		maxCnt := 0
+		for m, c := range modelFreq {
+			if c > maxCnt {
+				maxCnt = c
+				item.PrimaryModel = m
+			}
+		}
+		items = append(items, item)
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].TotalCostUSD > items[j].TotalCostUSD
+	})
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	return items
 }
 
 func normalizeRangeKey(rangeKey string) string {

@@ -51,6 +51,8 @@ type PricingRule struct {
 // AppConfig 存储用户本地配置，持久化于 ~/.tokenpulse/config.json。
 type AppConfig struct {
 	AntigravityBrainDir string        `json:"antigravityBrainDir"`
+	CodexHomeDir        string        `json:"codexHomeDir"`
+	ClaudeProjectsDir   string        `json:"claudeProjectsDir"`
 	WatchEnabled        bool          `json:"watchEnabled"`
 	Theme               string        `json:"theme"`
 	PricingRules        []PricingRule `json:"pricingRules"`

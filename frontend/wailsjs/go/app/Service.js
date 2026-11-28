@@ -46,6 +46,10 @@ export function SelectBrainDirectory() {
   return window['go']['app']['Service']['SelectBrainDirectory']();
 }
 
+export function SelectDirectory(arg1) {
+  return window['go']['app']['Service']['SelectDirectory'](arg1);
+}
+
 export function SetAutoStart(arg1) {
   return window['go']['app']['Service']['SetAutoStart'](arg1);
 }

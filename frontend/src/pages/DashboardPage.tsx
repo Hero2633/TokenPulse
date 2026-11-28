@@ -83,8 +83,19 @@ export const DashboardPage = memo(function DashboardPage({
             title={stats.watchActive ? '点击暂停实时监听' : '点击恢复实时监听'}
             className="h-8 pl-2 pr-3 rounded-full bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] flex items-center gap-2 text-[12.5px] font-medium text-[var(--tp-text-primary)] hover:border-[var(--tp-accent)]/40 transition-colors cursor-pointer"
           >
-            <AgentIcon agent="Antigravity" size={16} />
-            <span>Antigravity</span>
+            <div className="flex items-center gap-1">
+              {(stats.dataSources.some((d) => d.status === 'active')
+                ? stats.dataSources.filter((d) => d.status === 'active')
+                : [{ id: 'antigravity', name: 'Antigravity' }]
+              ).map((ds) => (
+                <AgentIcon key={ds.id} agent={ds.name} size={16} />
+              ))}
+            </div>
+            <span>
+              {stats.dataSources.filter((d) => d.status === 'active').length > 1
+                ? `${stats.dataSources.filter((d) => d.status === 'active').length} 个工具`
+                : 'Antigravity'}
+            </span>
             <span className="h-3.5 w-[1px] bg-[var(--tp-divider)]" />
             <span className="inline-flex items-center gap-1 text-[11.5px]">
               {stats.watchActive ? (

@@ -24,6 +24,8 @@ export function SaveConfig(arg1:domain.AppConfig):Promise<void>;
 
 export function SelectBrainDirectory():Promise<string>;
 
+export function SelectDirectory(arg1:string):Promise<string>;
+
 export function SetAutoStart(arg1:boolean):Promise<boolean>;
 
 export function SetCloseToTray(arg1:boolean):Promise<boolean>;

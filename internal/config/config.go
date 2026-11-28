@@ -19,6 +19,35 @@ func DefaultAntigravityBrainDir() string {
 	return filepath.Join(home, ".gemini", "antigravity", "brain")
 }
 
+// DefaultCodexHomeDir 返回默认 OpenAI Codex 根目录（CLI / Desktop App / IDE 扩展共享 ~/.codex）。
+func DefaultCodexHomeDir() string {
+	if env := strings.TrimSpace(os.Getenv("CODEX_HOME")); env != "" {
+		return env
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".codex")
+}
+
+// DefaultClaudeProjectsDir 返回默认 Claude Code 会话日志根目录（CLI / VS Code / Desktop Code 共享）。
+func DefaultClaudeProjectsDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	primary := filepath.Join(home, ".claude", "projects")
+	if info, err := os.Stat(primary); err == nil && info.IsDir() {
+		return primary
+	}
+	xdg := filepath.Join(home, ".config", "claude", "projects")
+	if info, err := os.Stat(xdg); err == nil && info.IsDir() {
+		return xdg
+	}
+	return primary
+}
+
 // FilePath 返回 TokenPulse 自身配置文件路径。
 func FilePath() string {
 	home, err := os.UserHomeDir()
@@ -32,6 +61,8 @@ func FilePath() string {
 func LoadOrDefault() domain.AppConfig {
 	cfg := domain.AppConfig{
 		AntigravityBrainDir: DefaultAntigravityBrainDir(),
+		CodexHomeDir:        DefaultCodexHomeDir(),
+		ClaudeProjectsDir:   DefaultClaudeProjectsDir(),
 		WatchEnabled:        true,
 		Theme:               "light",
 		PricingRules:        pricing.DefaultRules(),
@@ -52,6 +83,12 @@ func LoadOrDefault() domain.AppConfig {
 	}
 	if strings.TrimSpace(loaded.AntigravityBrainDir) != "" {
 		cfg.AntigravityBrainDir = loaded.AntigravityBrainDir
+	}
+	if strings.TrimSpace(loaded.CodexHomeDir) != "" {
+		cfg.CodexHomeDir = loaded.CodexHomeDir
+	}
+	if strings.TrimSpace(loaded.ClaudeProjectsDir) != "" {
+		cfg.ClaudeProjectsDir = loaded.ClaudeProjectsDir
 	}
 	if loaded.Theme == "light" || loaded.Theme == "dark" {
 		cfg.Theme = loaded.Theme

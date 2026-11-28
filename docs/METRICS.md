@@ -1,38 +1,42 @@
 # 数据来源与统计口径说明（METRICS）
 
-本文档说明 TokenPulse 的全部原始数据来源、子代理归并逻辑、Token/缓存率计算公式以及参考费用估算边界，确保每一项展示数字都可追溯、可验证。
+本文档说明 TokenPulse 的全部原始数据来源、CLI 与桌面端目录共享关系、子代理归并逻辑以及 Token / 缓存命中率计算公式，确保每一项展示数字都真实可追溯。
 
-## 1. 数据来源与依赖声明
+## 1. CLI 与 App 共享目录对照表
 
-- **无第三方统计库依赖**：核心日志解析、归并聚合与成本计算逻辑均在 `internal/provider/`、`internal/store/`、`internal/pricing/` 中纯 Go 实现。
-- **Antigravity 原始数据源**（严格只读）：
-  - Token 与步序日志：`~/.gemini/antigravity/brain/<session-id>/.system_generated/logs/transcript.jsonl` 中 `type == "PLANNER_RESPONSE"` 的原始记录；
-  - 会话可读名称：`~/.gemini/antigravity/annotations/<session-id>.pbtxt` 中的 `title` 字段。
-- **去重规则**：同一会话日志中若出现重复的 `step_index`，解析器仅保留最后一条记录，避免重试或更新覆盖造成重复统计。
+| 工具 | 支持表面（共享同一数据源） | 监听目录 | 标题来源 | 去重机制 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | IDE / Desktop App | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | `annotations/<id>.pbtxt` | `step_index` 取末条 |
+| **OpenAI Codex** | Codex CLI / Codex Desktop App / IDE 扩展 | `~/.codex/sessions/**/*.jsonl`（及 `archived_sessions/`） | `~/.codex/session_index.jsonl` | 跳过 `info==null` 及重复 `total_token_usage` |
+| **Claude Code** | Claude Code CLI / VS Code 扩展 / Desktop Code | `~/.claude/projects/<slug>/*.jsonl`（及 `subagents/agent-*.jsonl`） | 文件内 `custom-title` / `summary` | `message.id + ":" + requestId` 取末条 |
 
-## 2. 子 Agent 会话归并规则
+## 2. 各厂商 Token 口径差异与统一换算
 
-当主会话通过 `invoke_subagent` 派生出子 Agent 会话时，Antigravity 会为子 Agent 创建独立的 `brain/<child-id>/` 目录。TokenPulse 在扫描阶段自动识别主会话日志中的子会话引用（如 `Created the following subagent` / `conversationId` / `sender=`），递归建立 `child -> root` 映射：
+不同 AI 工具在本地日志中记录 `input_tokens` 是否包含缓存存在差异，TokenPulse 在采集解析层统一换算为一致的语义：
 
-- **会话列表仅展示根主会话**，避免出现无标题的零散子会话；
-- **子会话的所有请求、Token 与费用均完整计入所属主会话**，并在主会话卡片与请求记录中标注子任务来源。
+- **Antigravity**：`input_tokens` 为**非缓存新增输入**，直接映射；`cache_write` 为 `0`。
+- **OpenAI Codex**（经实测 `rollout-*.jsonl` 核验）：`last_token_usage.input_tokens` **已经包含** `cached_input_tokens`（`input_tokens + output_tokens == total_tokens`）。因此统一换算为：
+  - `新增输入 = max(0, last.input_tokens - last.cached_input_tokens)`
+  - `缓存读取 = last.cached_input_tokens`
+  - `缓存写入 = last.cache_write_input_tokens`
+  - `来源识别`：通过 `session_meta.originator` 与 `source` 自动区分 `Codex Desktop` / `Codex CLI` / `Codex IDE`。
+- **Claude Code**（对照 Anthropic 官方 & ccusage 口径）：`message.usage.input_tokens` 为**非缓存新增输入**（不含缓存写/读）：
+  - `新增输入 = usage.input_tokens`
+  - `缓存读取 = usage.cache_read_input_tokens`
+  - `缓存写入 = usage.cache_creation_input_tokens`
 
-## 3. 核心指标计算公式（对照 LiteLLM / Langfuse / ccusage 行业通行口径）
+## 3. 子 Agent 会话归并规则
 
-经本机样本核实，Antigravity `transcript.jsonl` 中 `input_tokens` 为**非缓存新增输入 Token**（不包含 `cache_read_tokens`）：
+- **Antigravity**：扫描主会话 `transcript.jsonl` 中的 `Created the following subagent` 回执（并排除带独立 `annotations` 文件的用户主会话），递归归并至根主会话。
+- **Claude Code**：`<session-id>/subagents/agent-*.jsonl` 文件以及 `isSidechain: true` 条目自动归并至根 `sessionId`。
+
+## 4. 核心聚合公式
 
 | 指标 | 计算公式 |
 | :--- | :--- |
-| 总输入 / 上下文大小 | `input_tokens + cache_read_tokens + cache_write_tokens` |
-| 总吞吐 Token | `input_tokens + cache_read_tokens + cache_write_tokens + output_tokens` |
-| 单次请求缓存命中率 | `cache_read_tokens / (input_tokens + cache_read_tokens + cache_write_tokens) × 100%`（分母为 0 时为 `0%`） |
-| 聚合平均缓存命中率（总览 / 会话） | **严格加权命中率**：`Σcache_read / Σ(input + cache_read + cache_write) × 100%` |
-| 参考费用（USD） | `(input × Pin + output × Pout + cache_read × PcacheRead + cache_write × PcacheWrite) / 1,000,000` |
-| 缓存参考节省（USD） | `cache_read × (Pin - PcacheRead) / 1,000,000`（当 `Pin > PcacheRead`） |
-| P95 响应耗时 | 仅在有效耗时样本数 ≥ 5 条时采用标准 Nearest-Rank 法计算 |
-
-## 4. 估算项与准确度边界声明
-
-- **精确原生值**：新增输入 Token、输出 Token、缓存读取 Token、缓存命中率、请求次数、模型 ID。
-- **按公开单价折算的参考值**：参考费用与缓存节省金额依赖本地定价表（`internal/pricing/catalog.go` 预置各厂商官网公开 API 单价，可在界面随时自定义修改）。
-- **近似估算值（界面以 `≈` 标注）**：`transcript.jsonl` 仅含请求发起时的秒级 `created_at`。实时监听时以落盘时刻差估算；历史记录仅在紧邻下一步为工具启动事件（`GENERIC`）且差值在 `1~300s` 内估算，无可靠依据时诚实显示 `—`。
+| 总输入 / 上下文大小 | `新增输入 + 缓存读取 + 缓存写入` |
+| 总吞吐 Token | `新增输入 + 缓存读取 + 缓存写入 + 输出` |
+| 单次请求缓存命中率 | `缓存读取 / (新增输入 + 缓存读取 + 缓存写入) × 100%` |
+| 聚合平均缓存命中率 | **严格加权命中率**：`Σ缓存读取 / Σ(新增输入 + 缓存读取 + 缓存写入) × 100%` |
+| 参考费用（USD） | `(新增输入 × Pin + 输出 × Pout + 缓存读取 × PcacheRead + 缓存写入 × PcacheWrite) / 1,000,000` |
+| 缓存参考节省（USD） | `缓存读取 × (Pin - PcacheRead) / 1,000,000` |

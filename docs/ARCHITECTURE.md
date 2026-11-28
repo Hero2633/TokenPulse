@@ -23,8 +23,10 @@ TokenPulse/
 │   │   └── tray/                   # 纯 Go 无 CGO 原生 Windows 系统托盘
 │   ├── pricing/                    # 官网模型参考定价目录与成本计算器
 │   ├── provider/
-│   │   └── antigravity/            # Antigravity 日志解析、子代理归并、标题解析与单测
-│   ├── store/                      # 并发安全内存索引与多维统计聚合
+│   │   ├── antigravity/            # Antigravity 日志解析、子代理归并、标题解析与单测
+│   │   ├── claude/                 # Claude Code (CLI/IDE/Desktop) 流式去重解析与单测
+│   │   └── codex/                  # OpenAI Codex (CLI/Desktop/IDE) rollout 解析与单测
+│   ├── store/                      # 并发安全多源内存索引与多维统计聚合
 │   └── watcher/                    # fsnotify + 兜底轮询实时监听引擎
 ├── scripts/
 │   └── build-release.ps1           # 本地一键 Release 打包与 SHA256 校验脚本

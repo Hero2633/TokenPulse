@@ -8,7 +8,7 @@ import (
 )
 
 // CurrentPricingVersion 每次官方定价目录扩充校准后递增，便于平滑升级旧默认配置。
-const CurrentPricingVersion = 3
+const CurrentPricingVersion = 4
 
 // DefaultRules 预置主流 AI 模型官网公开 API 定价表（单位：USD / 1M tokens）。
 // 规则匹配采用“最长前缀优先”，确保更具体的型号（如 gpt-4.1-mini）优先于泛化前缀（gpt-4.1）。
@@ -105,6 +105,16 @@ func DefaultRules() []domain.PricingRule {
 			CacheWritePerMillion: 0.00,
 			Note:                 "Google AI 官方标准档",
 		},
+		{
+			ModelPattern:         "gemini",
+			DisplayName:          "Gemini 通用兜底",
+			Provider:             "Gemini",
+			InputPerMillion:      1.50,
+			OutputPerMillion:     7.50,
+			CacheReadPerMillion:  0.15,
+			CacheWritePerMillion: 0.00,
+			Note:                 "未单独配置时的 Gemini 兜底参考单价",
+		},
 
 		// ==================== Anthropic Claude ====================
 		{
@@ -187,6 +197,36 @@ func DefaultRules() []domain.PricingRule {
 			CacheWritePerMillion: 3.75,
 			Note:                 "Anthropic 官方单价",
 		},
+		{
+			ModelPattern:         "claude-opus",
+			DisplayName:          "Claude Opus 兜底",
+			Provider:             "Claude",
+			InputPerMillion:      15.00,
+			OutputPerMillion:     75.00,
+			CacheReadPerMillion:  1.50,
+			CacheWritePerMillion: 18.75,
+			Note:                 "Anthropic Opus 系列兜底单价",
+		},
+		{
+			ModelPattern:         "claude-sonnet",
+			DisplayName:          "Claude Sonnet 兜底",
+			Provider:             "Claude",
+			InputPerMillion:      3.00,
+			OutputPerMillion:     15.00,
+			CacheReadPerMillion:  0.30,
+			CacheWritePerMillion: 3.75,
+			Note:                 "Anthropic Sonnet 系列兜底单价",
+		},
+		{
+			ModelPattern:         "claude-haiku",
+			DisplayName:          "Claude Haiku 兜底",
+			Provider:             "Claude",
+			InputPerMillion:      0.80,
+			OutputPerMillion:     4.00,
+			CacheReadPerMillion:  0.08,
+			CacheWritePerMillion: 1.00,
+			Note:                 "Anthropic Haiku 系列兜底单价",
+		},
 
 		// ==================== OpenAI GPT / Codex ====================
 		{
@@ -220,14 +260,14 @@ func DefaultRules() []domain.PricingRule {
 			Note:                 "OpenAI 官方轻量档单价",
 		},
 		{
-			ModelPattern:         "gpt-5.6-sol",
-			DisplayName:          "GPT-5.6 Sol",
+			ModelPattern:         "gpt-5.6",
+			DisplayName:          "GPT-5.6 系列",
 			Provider:             "OpenAI",
 			InputPerMillion:      4.00,
 			OutputPerMillion:     20.00,
 			CacheReadPerMillion:  0.40,
 			CacheWritePerMillion: 0.00,
-			Note:                 "OpenAI 官方单价",
+			Note:                 "OpenAI 官方单价（匹配 gpt-5.6-sol / gpt-5.6-terra 等）",
 		},
 		{
 			ModelPattern:         "gpt-5.5-pro",

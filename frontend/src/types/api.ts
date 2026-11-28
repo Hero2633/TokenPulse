@@ -43,6 +43,8 @@ export interface PricingRule {
 
 export interface AppConfig {
   antigravityBrainDir: string;
+  codexHomeDir: string;
+  claudeProjectsDir: string;
   watchEnabled: boolean;
   theme: 'light' | 'dark' | string;
   pricingRules: PricingRule[];

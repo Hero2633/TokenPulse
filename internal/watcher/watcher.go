@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -12,7 +13,7 @@ import (
 	"TokenPulse/internal/store"
 )
 
-// Watcher 结合 fsnotify 文件系统监听与轻量轮询兜底，实时捕获会话日志及标题变更。
+// Watcher 结合 fsnotify 与轻量轮询兜底，同时监听 Antigravity、Codex、Claude Code 三个日志根目录。
 type Watcher struct {
 	store    *store.Store
 	onChange func()
@@ -74,25 +75,76 @@ func (w *Watcher) syncWatchDirs() {
 	}
 
 	cfg := w.store.GetConfig()
-	if cfg.AntigravityBrainDir == "" {
-		return
+
+	// 1. Antigravity
+	if cfg.AntigravityBrainDir != "" {
+		w.addDir(fsw, cfg.AntigravityBrainDir)
+		if annDir := antigravity.AnnotationsDir(cfg.AntigravityBrainDir); annDir != "" {
+			w.addDir(fsw, annDir)
+		}
+		if files, err := antigravity.DiscoverTranscripts(cfg.AntigravityBrainDir); err == nil {
+			for _, fp := range files {
+				w.addDir(fsw, filepath.Dir(fp))
+			}
+		}
 	}
 
-	w.addDir(fsw, cfg.AntigravityBrainDir)
-	if annDir := antigravity.AnnotationsDir(cfg.AntigravityBrainDir); annDir != "" {
-		w.addDir(fsw, annDir)
+	// 2. Codex (监听根目录捕获 session_index.jsonl，递归监听 sessions/ 与 archived_sessions/)
+	if cfg.CodexHomeDir != "" {
+		w.addDir(fsw, cfg.CodexHomeDir)
+		for _, sub := range []string{"sessions", "archived_sessions"} {
+			w.walkAndWatchDirs(fsw, filepath.Join(cfg.CodexHomeDir, sub), 4)
+		}
 	}
 
-	files, err := antigravity.DiscoverTranscripts(cfg.AntigravityBrainDir)
-	if err != nil {
-		return
-	}
-	for _, filePath := range files {
-		w.addDir(fsw, filepath.Dir(filePath))
+	// 3. Claude Code (递归监听 projects/ 下项目与子代理目录)
+	if cfg.ClaudeProjectsDir != "" {
+		w.walkAndWatchDirs(fsw, cfg.ClaudeProjectsDir, 3)
 	}
 }
 
+func (w *Watcher) walkAndWatchDirs(fsw *fsnotify.Watcher, root string, maxDepth int) {
+	if _, err := os.Stat(root); err != nil {
+		return
+	}
+	baseDepth := len(filepath.SplitList(root))
+	_ = baseDepth
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr == nil && rel != "." {
+			depth := len(stringsSplitPath(rel))
+			if depth > maxDepth {
+				return filepath.SkipDir
+			}
+		}
+		w.addDir(fsw, path)
+		return nil
+	})
+}
+
+func stringsSplitPath(rel string) []string {
+	var parts []string
+	for _, p := range filepath.SplitList(rel) {
+		_ = p
+	}
+	for rel != "." && rel != "" {
+		parts = append(parts, filepath.Base(rel))
+		parent := filepath.Dir(rel)
+		if parent == rel {
+			break
+		}
+		rel = parent
+	}
+	return parts
+}
+
 func (w *Watcher) addDir(fsw *fsnotify.Watcher, dir string) {
+	if _, err := os.Stat(dir); err != nil {
+		return
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if _, ok := w.watchedDirs[dir]; ok {

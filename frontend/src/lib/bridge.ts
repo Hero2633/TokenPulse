@@ -21,6 +21,7 @@ interface BackendService {
   ToggleWatch(enabled: boolean): Promise<boolean>;
   ForceRefresh(): Promise<void>;
   SelectBrainDirectory(): Promise<string>;
+  SelectDirectory(kind: 'antigravity' | 'codex' | 'claude'): Promise<string>;
   WindowToggleAlwaysOnTop(): Promise<boolean>;
   WindowMinimize(): Promise<void>;
   WindowToggleMaximize(): Promise<void>;
@@ -169,6 +170,12 @@ export async function selectBrainDirectory(): Promise<string> {
   const app = getApp();
   if (!app) return '';
   return app.SelectBrainDirectory();
+}
+
+export async function selectDirectory(kind: 'antigravity' | 'codex' | 'claude'): Promise<string> {
+  const app = getApp();
+  if (!app) return '';
+  return app.SelectDirectory(kind);
 }
 
 export async function windowToggleAlwaysOnTop(): Promise<boolean> {

@@ -1,6 +1,6 @@
 # TokenPulse
 
-轻量、开源的本地 AI 开发工具 Token 与缓存观测桌面软件，支持实时统计 **Antigravity**（规划支持 **Codex CLI**、**Claude Code**）的逐请求 Token 消耗、缓存命中率与官网公开单价参考费用。
+轻量、开源的本地 AI 开发工具 Token 与缓存观测桌面软件，支持实时统计 **Antigravity**、**OpenAI Codex**（CLI / Desktop App / IDE 共享）与 **Claude Code**（CLI / VS Code / Desktop 共享）的逐请求 Token 消耗、缓存命中率与官网公开单价参考费用。
 
 ## 核心特性
 
@@ -28,7 +28,7 @@ go test -v ./...
 wails dev
 
 # 构建开源 Release 压缩包与 SHA256SUMS.txt
-.\scripts\build-release.ps1 -Version v0.1.0
+.\scripts\build-release.ps1 -Version v0.2.0
 ```
 
 推送符合 SemVer 的标签（如 `git tag v0.1.0 && git push origin v0.1.0`）后，GitHub Actions（`.github/workflows/release.yml`）将自动运行测试、编译 Windows 产物、生成校验文件并发布 GitHub Release。

@@ -13,36 +13,57 @@ import (
 	"TokenPulse/internal/domain"
 	"TokenPulse/internal/pricing"
 	"TokenPulse/internal/provider/antigravity"
+	"TokenPulse/internal/provider/claude"
+	"TokenPulse/internal/provider/codex"
 )
 
-// Store 维护内存中的只读日志索引、父子会话归并拓扑及多维度统计聚合。
+// Store 维护 Antigravity / Codex / Claude Code 三端只读日志索引与多维度统计聚合。
 type Store struct {
-	mu            sync.RWMutex
-	startedAt     time.Time
-	cfg           domain.AppConfig
-	watchActive   bool
-	lastSyncAt    time.Time
-	fileCount     int
-	fileModTimes  map[string]time.Time
-	fileSizes     map[string]int64
-	rawRecs       map[string][]domain.RequestRecord // origSessionID -> raw parsed records
-	sessionTitles map[string]string                 // origSessionID -> human readable title
-	parentOf      map[string]string                 // childSessionID -> parentSessionID
-	liveObserved  map[string]map[int]time.Time      // origSessionID -> stepIndex -> observedAt
+	mu           sync.RWMutex
+	startedAt    time.Time
+	cfg          domain.AppConfig
+	watchActive  bool
+	lastSyncAt   time.Time
+	fileModTimes map[string]time.Time
+	fileSizes    map[string]int64
+
+	// Antigravity 状态（含子代理归并）
+	agRecs       map[string][]domain.RequestRecord // origSessionID -> records
+	agTitles     map[string]string
+	agParentOf   map[string]string
+	agObserved   map[string]map[int]time.Time
+	agFileCount  int
+	agLastSyncAt time.Time
+
+	// Codex 状态
+	codexRecs       map[string][]domain.RequestRecord // filePath -> records
+	codexTitles     map[string]string                 // sessionID -> thread_name
+	codexFileCount  int
+	codexLastSyncAt time.Time
+
+	// Claude Code 状态
+	claudeRecs       map[string][]domain.RequestRecord // filePath -> records
+	claudeTitles     map[string]string                 // rootSessionID -> title
+	claudeFileCount  int
+	claudeLastSyncAt time.Time
 }
 
-// New 创建并初始化 Store。
+// New 创建并初始化多数据源 Store。
 func New(cfg domain.AppConfig) *Store {
 	return &Store{
-		startedAt:     time.Now(),
-		cfg:           cfg,
-		watchActive:   cfg.WatchEnabled,
-		fileModTimes:  make(map[string]time.Time),
-		fileSizes:     make(map[string]int64),
-		rawRecs:       make(map[string][]domain.RequestRecord),
-		sessionTitles: make(map[string]string),
-		parentOf:      make(map[string]string),
-		liveObserved:  make(map[string]map[int]time.Time),
+		startedAt:    time.Now(),
+		cfg:          cfg,
+		watchActive:  cfg.WatchEnabled,
+		fileModTimes: make(map[string]time.Time),
+		fileSizes:    make(map[string]int64),
+		agRecs:       make(map[string][]domain.RequestRecord),
+		agTitles:     make(map[string]string),
+		agParentOf:   make(map[string]string),
+		agObserved:   make(map[string]map[int]time.Time),
+		codexRecs:    make(map[string][]domain.RequestRecord),
+		codexTitles:  make(map[string]string),
+		claudeRecs:   make(map[string][]domain.RequestRecord),
+		claudeTitles: make(map[string]string),
 	}
 }
 
@@ -59,37 +80,69 @@ func (s *Store) UpdateConfig(cfg domain.AppConfig) error {
 		return err
 	}
 	s.mu.Lock()
-	dirChanged := s.cfg.AntigravityBrainDir != cfg.AntigravityBrainDir
+	agChanged := s.cfg.AntigravityBrainDir != cfg.AntigravityBrainDir
+	codexChanged := s.cfg.CodexHomeDir != cfg.CodexHomeDir
+	claudeChanged := s.cfg.ClaudeProjectsDir != cfg.ClaudeProjectsDir
+
 	s.cfg = cfg
 	s.watchActive = cfg.WatchEnabled
-	for sid, recs := range s.rawRecs {
-		for i := range recs {
-			c, saved := pricing.EstimateCost(
-				recs[i].ActualModel,
-				recs[i].InputTokens,
-				recs[i].OutputTokens,
-				recs[i].CacheRead,
-				recs[i].CacheWrite,
-				cfg.PricingRules,
-			)
-			recs[i].CostUSD = c
-			recs[i].SavedCostUSD = saved
+
+	reprice := func(m map[string][]domain.RequestRecord) {
+		for k, recs := range m {
+			for i := range recs {
+				c, saved := pricing.EstimateCost(
+					recs[i].ActualModel,
+					recs[i].InputTokens,
+					recs[i].OutputTokens,
+					recs[i].CacheRead,
+					recs[i].CacheWrite,
+					cfg.PricingRules,
+				)
+				recs[i].CostUSD = c
+				recs[i].SavedCostUSD = saved
+			}
+			m[k] = recs
 		}
-		s.rawRecs[sid] = recs
 	}
-	if dirChanged {
-		s.fileModTimes = make(map[string]time.Time)
-		s.fileSizes = make(map[string]int64)
-		s.rawRecs = make(map[string][]domain.RequestRecord)
-		s.sessionTitles = make(map[string]string)
-		s.parentOf = make(map[string]string)
+	reprice(s.agRecs)
+	reprice(s.codexRecs)
+	reprice(s.claudeRecs)
+
+	if agChanged {
+		s.clearFileCachePrefixLocked(s.agRecs)
+		s.agRecs = make(map[string][]domain.RequestRecord)
+		s.agTitles = make(map[string]string)
+		s.agParentOf = make(map[string]string)
+	}
+	if codexChanged {
+		s.clearFileCacheKeysLocked(s.codexRecs)
+		s.codexRecs = make(map[string][]domain.RequestRecord)
+		s.codexTitles = make(map[string]string)
+	}
+	if claudeChanged {
+		s.clearFileCacheKeysLocked(s.claudeRecs)
+		s.claudeRecs = make(map[string][]domain.RequestRecord)
+		s.claudeTitles = make(map[string]string)
 	}
 	s.mu.Unlock()
 
-	if dirChanged {
+	if agChanged || codexChanged || claudeChanged {
 		_, _ = s.ScanAll(false)
 	}
 	return nil
+}
+
+func (s *Store) clearFileCachePrefixLocked(_ map[string][]domain.RequestRecord) {
+	// 重置所有文件缓存以允许完整重扫
+	s.fileModTimes = make(map[string]time.Time)
+	s.fileSizes = make(map[string]int64)
+}
+
+func (s *Store) clearFileCacheKeysLocked(m map[string][]domain.RequestRecord) {
+	for fp := range m {
+		delete(s.fileModTimes, fp)
+		delete(s.fileSizes, fp)
+	}
 }
 
 func (s *Store) SetWatchActive(active bool) error {
@@ -107,24 +160,42 @@ func (s *Store) IsWatchActive() bool {
 	return s.watchActive
 }
 
-// ScanAll 扫描 Antigravity 目录、增量解析日志并自动维护「子代理 -> 主会话」归并拓扑。
+// ScanAll 依次增量扫描 Antigravity、Codex 与 Claude Code 本地日志目录。
 func (s *Store) ScanAll(isLive bool) (bool, error) {
 	s.mu.RLock()
-	brainDir := s.cfg.AntigravityBrainDir
+	cfg := s.cfg
 	rules := append([]domain.PricingRule(nil), s.cfg.PricingRules...)
 	s.mu.RUnlock()
 
+	now := time.Now()
+	changed := false
+
+	if agChanged, _ := s.scanAntigravity(cfg.AntigravityBrainDir, rules, isLive, now); agChanged {
+		changed = true
+	}
+	if codexChanged, _ := s.scanCodex(cfg.CodexHomeDir, rules, now); codexChanged {
+		changed = true
+	}
+	if claudeChanged, _ := s.scanClaude(cfg.ClaudeProjectsDir, rules, now); claudeChanged {
+		changed = true
+	}
+
+	s.mu.Lock()
+	s.lastSyncAt = now
+	s.mu.Unlock()
+
+	return changed, nil
+}
+
+func (s *Store) scanAntigravity(brainDir string, rules []domain.PricingRule, isLive bool, now time.Time) (bool, error) {
 	files, err := antigravity.DiscoverTranscripts(brainDir)
 	if err != nil {
 		return false, err
 	}
-
 	changed := false
-	now := time.Now()
 
 	for sessionID, path := range files {
 		title := antigravity.ReadSessionTitle(brainDir, sessionID)
-
 		info, statErr := os.Stat(path)
 		if statErr != nil {
 			continue
@@ -133,35 +204,33 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 		s.mu.RLock()
 		prevSize, seenSize := s.fileSizes[path]
 		prevMod, seenMod := s.fileModTimes[path]
-		prevTitle := s.sessionTitles[sessionID]
+		prevTitle := s.agTitles[sessionID]
 		existingSteps := make(map[int]bool)
-		for _, r := range s.rawRecs[sessionID] {
+		for _, r := range s.agRecs[sessionID] {
 			existingSteps[r.StepIndex] = true
 		}
 		obsCopy := make(map[int]time.Time)
-		for k, v := range s.liveObserved[sessionID] {
+		for k, v := range s.agObserved[sessionID] {
 			obsCopy[k] = v
 		}
 		s.mu.RUnlock()
 
 		if title != "" && title != prevTitle {
 			s.mu.Lock()
-			s.sessionTitles[sessionID] = title
+			s.agTitles[sessionID] = title
 			s.mu.Unlock()
 			changed = true
 		}
 
-		fileModified := !(seenSize && seenMod && prevSize == info.Size() && prevMod.Equal(info.ModTime()))
-		if !fileModified {
+		if seenSize && seenMod && prevSize == info.Size() && prevMod.Equal(info.ModTime()) {
 			continue
 		}
 
-		// 扫描该会话是否委派了子代理，建立单向无环的 parent -> child 归属边
 		spawned := antigravity.ExtractSpawnedSubagents(brainDir, path, sessionID, files)
 		if len(spawned) > 0 {
 			s.mu.Lock()
 			for _, childID := range spawned {
-				s.parentOf[childID] = sessionID
+				s.agParentOf[childID] = sessionID
 			}
 			s.mu.Unlock()
 		}
@@ -193,32 +262,147 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 		s.fileSizes[path] = info.Size()
 		s.fileModTimes[path] = info.ModTime()
 		if title != "" {
-			s.sessionTitles[sessionID] = title
+			s.agTitles[sessionID] = title
 		}
-		s.rawRecs[sessionID] = recs
+		s.agRecs[sessionID] = recs
 		if len(obsCopy) > 0 {
-			s.liveObserved[sessionID] = obsCopy
+			s.agObserved[sessionID] = obsCopy
 		}
 		s.mu.Unlock()
 		changed = true
 	}
 
 	s.mu.Lock()
-	s.fileCount = len(files)
-	s.lastSyncAt = now
+	s.agFileCount = len(files)
+	s.agLastSyncAt = now
 	s.mu.Unlock()
-
 	return changed, nil
 }
 
-// collectAllRecordsLocked 汇总所有记录并将子代理会话自动归并至其所属根主会话。
+func (s *Store) scanCodex(codexHome string, rules []domain.PricingRule, now time.Time) (bool, error) {
+	files, err := codex.DiscoverRollouts(codexHome)
+	if err != nil {
+		return false, err
+	}
+	titles := codex.LoadSessionTitles(codexHome)
+	changed := false
+
+	// 检测 session_index.jsonl 是否有标题更新
+	idxPath := filepath.Join(codexHome, "session_index.jsonl")
+	if info, statErr := os.Stat(idxPath); statErr == nil {
+		s.mu.RLock()
+		prevSize, seenSize := s.fileSizes[idxPath]
+		prevMod, seenMod := s.fileModTimes[idxPath]
+		s.mu.RUnlock()
+		if !seenSize || !seenMod || prevSize != info.Size() || !prevMod.Equal(info.ModTime()) {
+			s.mu.Lock()
+			s.fileSizes[idxPath] = info.Size()
+			s.fileModTimes[idxPath] = info.ModTime()
+			for k, v := range titles {
+				s.codexTitles[k] = v
+			}
+			for fp, recs := range s.codexRecs {
+				for i := range recs {
+					if t := titles[recs[i].SessionID]; t != "" {
+						recs[i].SessionTitle = t
+					}
+				}
+				s.codexRecs[fp] = recs
+			}
+			s.mu.Unlock()
+			changed = true
+		}
+	}
+
+	for _, path := range files {
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			continue
+		}
+		s.mu.RLock()
+		prevSize, seenSize := s.fileSizes[path]
+		prevMod, seenMod := s.fileModTimes[path]
+		s.mu.RUnlock()
+
+		if seenSize && seenMod && prevSize == info.Size() && prevMod.Equal(info.ModTime()) {
+			continue
+		}
+
+		sid, title, recs, parseErr := codex.ParseRollout(path, rules, titles)
+		if parseErr != nil {
+			continue
+		}
+
+		s.mu.Lock()
+		s.fileSizes[path] = info.Size()
+		s.fileModTimes[path] = info.ModTime()
+		if title != "" && sid != "" {
+			s.codexTitles[sid] = title
+		}
+		s.codexRecs[path] = recs
+		s.mu.Unlock()
+		changed = true
+	}
+
+	s.mu.Lock()
+	s.codexFileCount = len(files)
+	s.codexLastSyncAt = now
+	s.mu.Unlock()
+	return changed, nil
+}
+
+func (s *Store) scanClaude(projectsDir string, rules []domain.PricingRule, now time.Time) (bool, error) {
+	files, err := claude.DiscoverTranscripts(projectsDir)
+	if err != nil {
+		return false, err
+	}
+	changed := false
+
+	for _, tf := range files {
+		info, statErr := os.Stat(tf.Path)
+		if statErr != nil {
+			continue
+		}
+		s.mu.RLock()
+		prevSize, seenSize := s.fileSizes[tf.Path]
+		prevMod, seenMod := s.fileModTimes[tf.Path]
+		s.mu.RUnlock()
+
+		if seenSize && seenMod && prevSize == info.Size() && prevMod.Equal(info.ModTime()) {
+			continue
+		}
+
+		rootID, title, recs, parseErr := claude.ParseTranscript(tf, rules)
+		if parseErr != nil {
+			continue
+		}
+
+		s.mu.Lock()
+		s.fileSizes[tf.Path] = info.Size()
+		s.fileModTimes[tf.Path] = info.ModTime()
+		if !tf.IsSubagent && title != "" && rootID != "" {
+			s.claudeTitles[rootID] = title
+		}
+		s.claudeRecs[tf.Path] = recs
+		s.mu.Unlock()
+		changed = true
+	}
+
+	s.mu.Lock()
+	s.claudeFileCount = len(files)
+	s.claudeLastSyncAt = now
+	s.mu.Unlock()
+	return changed, nil
+}
+
+// collectAllRecordsLocked 汇总 Antigravity（含子代理归并）、Codex 与 Claude Code 全部记录并按时间降序排列。
 func (s *Store) collectAllRecordsLocked() []domain.RequestRecord {
 	var all []domain.RequestRecord
-	for origSID, recs := range s.rawRecs {
-		rootSID := antigravity.ResolveRootSession(origSID, s.parentOf)
-		rootTitle := s.sessionTitles[rootSID]
-		isSub := rootSID != origSID
 
+	for origSID, recs := range s.agRecs {
+		rootSID := antigravity.ResolveRootSession(origSID, s.agParentOf)
+		rootTitle := s.agTitles[rootSID]
+		isSub := rootSID != origSID
 		for _, r := range recs {
 			r.SessionID = rootSID
 			r.SessionTitle = rootTitle
@@ -230,6 +414,25 @@ func (s *Store) collectAllRecordsLocked() []domain.RequestRecord {
 			all = append(all, r)
 		}
 	}
+
+	for _, recs := range s.codexRecs {
+		for _, r := range recs {
+			if t := s.codexTitles[r.SessionID]; t != "" {
+				r.SessionTitle = t
+			}
+			all = append(all, r)
+		}
+	}
+
+	for _, recs := range s.claudeRecs {
+		for _, r := range recs {
+			if t := s.claudeTitles[r.SessionID]; t != "" {
+				r.SessionTitle = t
+			}
+			all = append(all, r)
+		}
+	}
+
 	sort.Slice(all, func(i, j int) bool {
 		if all[i].Timestamp != all[j].Timestamp {
 			return all[i].Timestamp > all[j].Timestamp
@@ -266,7 +469,7 @@ func (s *Store) GetDashboardStats(rangeKey string) domain.DashboardStats {
 
 	for _, r := range filtered {
 		stats.TotalRequests++
-		sessionSet[r.SessionID] = struct{}{}
+		sessionSet[r.Agent+":"+r.SessionID] = struct{}{}
 		stats.TotalInputTokens += r.InputTokens
 		stats.TotalOutputTokens += r.OutputTokens
 		stats.TotalCacheWrite += r.CacheWrite
@@ -395,7 +598,7 @@ func (s *Store) GetDashboardStats(rangeKey string) domain.DashboardStats {
 		stats.RecentRequests = []domain.RequestRecord{}
 	}
 
-	stats.DataSources = s.buildDataSourceStatusesLocked(len(allRecs))
+	stats.DataSources = s.buildDataSourceStatusesLocked(allRecs)
 	return stats
 }
 
@@ -473,7 +676,6 @@ func (s *Store) QueryRequests(q domain.RequestQuery) domain.RequestListResult {
 	}
 }
 
-// GetSessions 仅返回根主会话（所有派生的子 Agent 请求与费用均已归入其所属主会话）。
 func (s *Store) GetSessions(rangeKey string) []domain.SessionSummary {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -483,11 +685,12 @@ func (s *Store) GetSessions(rangeKey string) []domain.SessionSummary {
 
 	bySession := make(map[string][]domain.RequestRecord)
 	for _, r := range filtered {
-		bySession[r.SessionID] = append(bySession[r.SessionID], r)
+		key := r.Agent + "::" + r.SessionID
+		bySession[key] = append(bySession[key], r)
 	}
 
 	var result []domain.SessionSummary
-	for sid, recs := range bySession {
+	for _, recs := range bySession {
 		sort.Slice(recs, func(i, j int) bool {
 			if recs[i].Timestamp != recs[j].Timestamp {
 				return recs[i].Timestamp < recs[j].Timestamp
@@ -496,8 +699,8 @@ func (s *Store) GetSessions(rangeKey string) []domain.SessionSummary {
 		})
 
 		summary := domain.SessionSummary{
-			SessionID:    sid,
-			SessionTitle: s.sessionTitles[sid],
+			SessionID:    recs[0].SessionID,
+			SessionTitle: s.resolveTitleLocked(recs[0].Agent, recs[0].SessionID, recs[0].SessionTitle),
 			Agent:        recs[0].Agent,
 			StartTime:    recs[0].Timestamp,
 			LastTime:     recs[len(recs)-1].Timestamp,
@@ -554,6 +757,24 @@ func (s *Store) GetSessions(rangeKey string) []domain.SessionSummary {
 		return result[i].LastTime > result[j].LastTime
 	})
 	return result
+}
+
+func (s *Store) resolveTitleLocked(agent, sessionID, fallback string) string {
+	switch agent {
+	case "Antigravity":
+		if t := s.agTitles[sessionID]; t != "" {
+			return t
+		}
+	case "Codex":
+		if t := s.codexTitles[sessionID]; t != "" {
+			return t
+		}
+	case "Claude Code":
+		if t := s.claudeTitles[sessionID]; t != "" {
+			return t
+		}
+	}
+	return fallback
 }
 
 func (s *Store) GetRequestByID(id string) *domain.RequestRecord {
@@ -691,14 +912,17 @@ func buildRollingWindow(allRecs []domain.RequestRecord, hours int) domain.Rollin
 func (s *Store) buildTopSessionsLocked(recs []domain.RequestRecord, limit int) []domain.TopSessionItem {
 	bySession := make(map[string][]domain.RequestRecord)
 	for _, r := range recs {
-		bySession[r.SessionID] = append(bySession[r.SessionID], r)
+		key := r.Agent + "::" + r.SessionID
+		bySession[key] = append(bySession[key], r)
 	}
 	items := make([]domain.TopSessionItem, 0, len(bySession))
-	for sid, list := range bySession {
+	for _, list := range bySession {
+		sid := list[0].SessionID
+		agent := list[0].Agent
 		item := domain.TopSessionItem{
 			SessionID:    sid,
-			SessionTitle: s.sessionTitles[sid],
-			Agent:        list[0].Agent,
+			SessionTitle: s.resolveTitleLocked(agent, sid, list[0].SessionTitle),
+			Agent:        agent,
 			RequestCount: len(list),
 		}
 		var inSum, cacheSum int64
@@ -791,25 +1015,23 @@ func buildSparklines(descRecs []domain.RequestRecord) ([]domain.SparkPoint, []do
 	return inPts, outPts
 }
 
-func (s *Store) buildDataSourceStatusesLocked(totalAntigravityRecs int) []domain.DataSourceStatus {
-	home, _ := os.UserHomeDir()
-	agStatus := "active"
-	if !s.watchActive {
-		agStatus = "paused"
-	} else if _, err := os.Stat(s.cfg.AntigravityBrainDir); err != nil {
-		agStatus = "not_found"
+func (s *Store) buildDataSourceStatusesLocked(allRecs []domain.RequestRecord) []domain.DataSourceStatus {
+	countByAgent := make(map[string]int)
+	for _, r := range allRecs {
+		countByAgent[r.Agent]++
 	}
 
-	codexDir := filepath.Join(home, ".codex", "sessions")
-	codexStatus := "standby"
-	if _, err := os.Stat(codexDir); err != nil {
-		codexStatus = "not_found"
-	}
-
-	claudeDir := filepath.Join(home, ".claude")
-	claudeStatus := "standby"
-	if _, err := os.Stat(claudeDir); err != nil {
-		claudeStatus = "not_found"
+	resolveStatus := func(dir string, existsCheck bool) string {
+		if !s.watchActive {
+			return "paused"
+		}
+		if !existsCheck || strings.TrimSpace(dir) == "" {
+			return "not_found"
+		}
+		if _, err := os.Stat(dir); err != nil {
+			return "not_found"
+		}
+		return "active"
 	}
 
 	return []domain.DataSourceStatus{
@@ -817,34 +1039,34 @@ func (s *Store) buildDataSourceStatusesLocked(totalAntigravityRecs int) []domain
 			ID:            "antigravity",
 			Name:          "Antigravity",
 			Mode:          "本地会话日志",
-			Status:        agStatus,
+			Status:        resolveStatus(s.cfg.AntigravityBrainDir, true),
 			Path:          s.cfg.AntigravityBrainDir,
-			FileCount:     s.fileCount,
-			RecordCount:   totalAntigravityRecs,
-			LastSyncUnix:  s.lastSyncAt.UnixMilli(),
+			FileCount:     s.agFileCount,
+			RecordCount:   countByAgent["Antigravity"],
+			LastSyncUnix:  s.agLastSyncAt.UnixMilli(),
 			ComplianceTag: "本地只读",
 		},
 		{
 			ID:            "codex",
-			Name:          "Codex CLI",
-			Mode:          "本地 JSONL / OpenTelemetry",
-			Status:        codexStatus,
-			Path:          codexDir,
-			FileCount:     0,
-			RecordCount:   0,
-			LastSyncUnix:  0,
-			ComplianceTag: "即将支持",
+			Name:          "Codex",
+			Mode:          "CLI / Desktop / IDE 共享目录",
+			Status:        resolveStatus(s.cfg.CodexHomeDir, true),
+			Path:          s.cfg.CodexHomeDir,
+			FileCount:     s.codexFileCount,
+			RecordCount:   countByAgent["Codex"],
+			LastSyncUnix:  s.codexLastSyncAt.UnixMilli(),
+			ComplianceTag: "CLI & App 共享",
 		},
 		{
 			ID:            "claude-code",
 			Name:          "Claude Code",
-			Mode:          "OpenTelemetry (OTLP)",
-			Status:        claudeStatus,
-			Path:          claudeDir,
-			FileCount:     0,
-			RecordCount:   0,
-			LastSyncUnix:  0,
-			ComplianceTag: "即将支持",
+			Mode:          "CLI / VS Code / Desktop 共享目录",
+			Status:        resolveStatus(s.cfg.ClaudeProjectsDir, true),
+			Path:          s.cfg.ClaudeProjectsDir,
+			FileCount:     s.claudeFileCount,
+			RecordCount:   countByAgent["Claude Code"],
+			LastSyncUnix:  s.claudeLastSyncAt.UnixMilli(),
+			ComplianceTag: "CLI & App 共享",
 		},
 	}
 }

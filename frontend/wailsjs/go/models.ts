@@ -50,6 +50,8 @@ export namespace domain {
 	}
 	export class AppConfig {
 	    antigravityBrainDir: string;
+	    codexHomeDir: string;
+	    claudeProjectsDir: string;
 	    watchEnabled: boolean;
 	    theme: string;
 	    pricingRules: PricingRule[];
@@ -65,6 +67,8 @@ export namespace domain {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.antigravityBrainDir = source["antigravityBrainDir"];
+	        this.codexHomeDir = source["codexHomeDir"];
+	        this.claudeProjectsDir = source["claudeProjectsDir"];
 	        this.watchEnabled = source["watchEnabled"];
 	        this.theme = source["theme"];
 	        this.pricingRules = this.convertValues(source["pricingRules"], PricingRule);

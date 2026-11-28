@@ -1,0 +1,299 @@
+package claude
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"TokenPulse/internal/domain"
+	"TokenPulse/internal/pricing"
+	"TokenPulse/internal/provider/antigravity"
+)
+
+// TranscriptFile 描述发现到的单个 Claude Code 会话日志及其所属根主会话关系。
+type TranscriptFile struct {
+	Path          string
+	FileSessionID string // 当前文件对应的会话/子代理 ID
+	RootSessionID string // 主会话 ID（若自身为主会话则等于 FileSessionID）
+	IsSubagent    bool
+}
+
+type rawEntry struct {
+	Type        string          `json:"type"`
+	Timestamp   string          `json:"timestamp"`
+	SessionID   string          `json:"sessionId"`
+	RequestID   string          `json:"requestId"`
+	IsSidechain bool            `json:"isSidechain"`
+	CustomTitle string          `json:"customTitle"`
+	Summary     string          `json:"summary"`
+	Entrypoint  string          `json:"entrypoint"`
+	Message     *assistantMsg   `json:"message"`
+}
+
+type assistantMsg struct {
+	ID      string          `json:"id"`
+	Model   string          `json:"model"`
+	Usage   *claudeUsage    `json:"usage"`
+	Content json.RawMessage `json:"content"`
+}
+
+type contentBlock struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
+type claudeUsage struct {
+	InputTokens              int64 `json:"input_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+}
+
+// DiscoverTranscripts 递归扫描 ~/.claude/projects 下所有会话及 subagents/agent-*.jsonl。
+// Claude Code CLI、VS Code 扩展及 Desktop Code 均读写此目录。
+func DiscoverTranscripts(projectsDir string) ([]TranscriptFile, error) {
+	if strings.TrimSpace(projectsDir) == "" {
+		return nil, nil
+	}
+	if _, err := os.Stat(projectsDir); err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var out []TranscriptFile
+	err := filepath.WalkDir(projectsDir, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".jsonl") {
+			return nil
+		}
+		base := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
+		parentDir := filepath.Base(filepath.Dir(path))
+		if strings.EqualFold(parentDir, "subagents") {
+			rootID := filepath.Base(filepath.Dir(filepath.Dir(path)))
+			out = append(out, TranscriptFile{
+				Path:          path,
+				FileSessionID: base,
+				RootSessionID: rootID,
+				IsSubagent:    true,
+			})
+			return nil
+		}
+		out = append(out, TranscriptFile{
+			Path:          path,
+			FileSessionID: base,
+			RootSessionID: base,
+			IsSubagent:    false,
+		})
+		return nil
+	})
+	return out, err
+}
+
+// ParseTranscript 只读解析单个 Claude Code 会话 JSONL 文件。
+//
+// 严格遵循 Anthropic / ccusage 口径：
+//   - 仅提取 type == "assistant" 且含 message.usage 的行；
+//   - 按 message.id + ":" + requestId 去重（保留最后一个/输出最大的流式分片）；
+//   - input_tokens 为非缓存新增输入；总输入 = input + cache_read + cache_creation；
+//   - 从 custom-title / summary 行提取可读会话标题；
+//   - 不读取用户消息正文、模型回复正文与工具参数。
+func ParseTranscript(
+	tf TranscriptFile,
+	rules []domain.PricingRule,
+) (rootSessionID string, title string, records []domain.RequestRecord, err error) {
+	f, err := os.Open(tf.Path)
+	if err != nil {
+		return "", "", nil, err
+	}
+	defer f.Close()
+
+	type candidate struct {
+		entry rawEntry
+		seq   int
+	}
+
+	dedupMap := make(map[string]int)
+	var ordered []candidate
+	rootSessionID = tf.RootSessionID
+	var customTitle string
+	var summaryTitle string
+	var seqCounter int
+
+	reader := bufio.NewReaderSize(f, 64*1024)
+	for {
+		lineBytes, readErr := reader.ReadBytes('\n')
+		if len(lineBytes) > 0 {
+			trimmed := strings.TrimSpace(string(lineBytes))
+			if trimmed != "" {
+				var entry rawEntry
+				if json.Unmarshal([]byte(trimmed), &entry) == nil {
+					if !tf.IsSubagent && entry.SessionID != "" && rootSessionID == "" {
+						rootSessionID = entry.SessionID
+					}
+					switch entry.Type {
+					case "custom-title":
+						if t := strings.TrimSpace(entry.CustomTitle); t != "" {
+							customTitle = t
+						}
+					case "summary":
+						if t := strings.TrimSpace(entry.Summary); t != "" && summaryTitle == "" {
+							summaryTitle = t
+						}
+					case "assistant":
+						if entry.Message == nil || entry.Message.Usage == nil {
+							break
+						}
+						msgID := strings.TrimSpace(entry.Message.ID)
+						reqID := strings.TrimSpace(entry.RequestID)
+						var key string
+						if msgID != "" && reqID != "" {
+							key = msgID + ":" + reqID
+						} else if msgID != "" {
+							key = "msg:" + msgID
+						} else if reqID != "" {
+							key = "req:" + reqID
+						}
+
+						seqCounter++
+						if key != "" {
+							if idx, exists := dedupMap[key]; exists {
+								// 保留输出更大的最终流式记录
+								if entry.Message.Usage.OutputTokens >= ordered[idx].entry.Message.Usage.OutputTokens {
+									ordered[idx].entry = entry
+								}
+								break
+							}
+							dedupMap[key] = len(ordered)
+						}
+						ordered = append(ordered, candidate{entry: entry, seq: seqCounter})
+					}
+				}
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return rootSessionID, "", nil, readErr
+		}
+	}
+
+	if customTitle != "" {
+		title = customTitle
+	} else if summaryTitle != "" {
+		title = summaryTitle
+	}
+
+	for _, c := range ordered {
+		e := c.entry
+		u := e.Message.Usage
+		inTok := clampNonNeg(u.InputTokens)
+		cacheWrite := clampNonNeg(u.CacheCreationInputTokens)
+		cacheRead := clampNonNeg(u.CacheReadInputTokens)
+		outTok := clampNonNeg(u.OutputTokens)
+
+		if e.Message.Model == "" && inTok == 0 && cacheWrite == 0 && cacheRead == 0 && outTok == 0 {
+			continue
+		}
+
+		denom := inTok + cacheRead + cacheWrite
+		var hitRate float64
+		if denom > 0 {
+			hitRate = float64(cacheRead) / float64(denom) * 100.0
+		}
+
+		baseModel, effort := antigravity.SplitModelAndEffort(e.Message.Model)
+		costUSD, savedUSD := pricing.EstimateCost(e.Message.Model, inTok, outTok, cacheRead, cacheWrite, rules)
+
+		toolNames, hasThinking := extractMetaFromContent(e.Message.Content)
+
+		ts, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
+		if ts.IsZero() {
+			ts, _ = time.Parse(time.RFC3339, e.Timestamp)
+		}
+		var tsMs int64
+		if !ts.IsZero() {
+			tsMs = ts.UnixMilli()
+		}
+
+		srcLabel := "Claude Code"
+		if strings.Contains(strings.ToLower(e.Entrypoint), "desktop") {
+			srcLabel = "Claude Desktop"
+		} else if strings.Contains(strings.ToLower(e.Entrypoint), "vscode") {
+			srcLabel = "Claude IDE"
+		}
+
+		subID := ""
+		if tf.IsSubagent || e.IsSidechain {
+			subID = tf.FileSessionID
+		}
+
+		records = append(records, domain.RequestRecord{
+			ID:                fmt.Sprintf("claude:%s:%d", tf.FileSessionID, c.seq),
+			Timestamp:         tsMs,
+			TimeISO:           e.Timestamp,
+			Agent:             "Claude Code",
+			SourceLabel:       srcLabel,
+			RequestModel:      "",
+			SentModel:         baseModel,
+			ActualModel:       e.Message.Model,
+			ReasoningEffort:   effort,
+			InputTokens:       inTok,
+			OutputTokens:      outTok,
+			CacheWrite:        cacheWrite,
+			CacheRead:         cacheRead,
+			CacheHitRate:      hitRate,
+			CostUSD:           costUSD,
+			SavedCostUSD:      savedUSD,
+			TTFTSeconds:       nil,
+			DurationSeconds:   nil,
+			DurationApprox:    false,
+			TokensPerSec:      nil,
+			Status:            "success",
+			RawStatus:         "DONE",
+			SessionID:         rootSessionID,
+			SessionTitle:      title,
+			SubagentSessionID: subID,
+			StepIndex:         c.seq,
+			HasThinking:       hasThinking,
+			ToolNames:         toolNames,
+		})
+	}
+
+	return rootSessionID, title, records, nil
+}
+
+func extractMetaFromContent(raw json.RawMessage) (tools []string, hasThinking bool) {
+	tools = []string{}
+	if len(raw) == 0 {
+		return tools, false
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return tools, false
+	}
+	for _, b := range blocks {
+		if b.Type == "thinking" {
+			hasThinking = true
+		} else if b.Type == "tool_use" && b.Name != "" {
+			tools = append(tools, b.Name)
+		}
+	}
+	return tools, hasThinking
+}
+
+func clampNonNeg(v int64) int64 {
+	if v < 0 {
+		return 0
+	}
+	return v
+}

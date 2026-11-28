@@ -205,15 +205,32 @@ func (s *Service) ForceRefresh() error {
 }
 
 func (s *Service) SelectBrainDirectory() (string, error) {
+	return s.SelectDirectory("antigravity")
+}
+
+// SelectDirectory 打开系统目录选择器供用户自定义任意数据源目录。
+func (s *Service) SelectDirectory(kind string) (string, error) {
 	if s.ctx == nil {
 		return "", nil
 	}
-	current := s.store.GetConfig().AntigravityBrainDir
+	cfg := s.store.GetConfig()
+	var current, title string
+	switch kind {
+	case "codex":
+		current = cfg.CodexHomeDir
+		title = "选择 Codex 目录（默认 ~/.codex）"
+	case "claude":
+		current = cfg.ClaudeProjectsDir
+		title = "选择 Claude Code projects 目录（默认 ~/.claude/projects）"
+	default:
+		current = cfg.AntigravityBrainDir
+		title = "选择 Antigravity brain 会话日志目录"
+	}
 	if _, err := os.Stat(current); err != nil {
 		current, _ = os.UserHomeDir()
 	}
 	return runtime.OpenDirectoryDialog(s.ctx, runtime.OpenDialogOptions{
-		Title:            "选择 Antigravity brain 会话日志目录",
+		Title:            title,
 		DefaultDirectory: current,
 	})
 }

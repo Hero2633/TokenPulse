@@ -156,14 +156,12 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 			continue
 		}
 
-		// 扫描该会话是否委派了子代理，建立 parent -> child 归属边
-		spawned := antigravity.ExtractSpawnedSubagents(path, sessionID, files)
+		// 扫描该会话是否委派了子代理，建立单向无环的 parent -> child 归属边
+		spawned := antigravity.ExtractSpawnedSubagents(brainDir, path, sessionID, files)
 		if len(spawned) > 0 {
 			s.mu.Lock()
 			for _, childID := range spawned {
-				if _, already := s.parentOf[childID]; !already {
-					s.parentOf[childID] = sessionID
-				}
+				s.parentOf[childID] = sessionID
 			}
 			s.mu.Unlock()
 		}

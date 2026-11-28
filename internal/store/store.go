@@ -9,60 +9,60 @@ import (
 	"sync"
 	"time"
 
-	"TokenPulse/internal/model"
-	"TokenPulse/internal/parser"
+	"TokenPulse/internal/config"
+	"TokenPulse/internal/domain"
 	"TokenPulse/internal/pricing"
+	"TokenPulse/internal/provider/antigravity"
 )
 
-// Store 维护内存中的只读日志索引、实时观察时间戳及多维度统计聚合。
+// Store 维护内存中的只读日志索引、父子会话归并拓扑及多维度统计聚合。
 type Store struct {
 	mu            sync.RWMutex
 	startedAt     time.Time
-	config        model.AppConfig
+	cfg           domain.AppConfig
 	watchActive   bool
 	lastSyncAt    time.Time
 	fileCount     int
 	fileModTimes  map[string]time.Time
 	fileSizes     map[string]int64
-	sessionRecs   map[string][]model.RequestRecord // sessionID -> records
-	sessionTitles map[string]string                // sessionID -> human readable title
-	liveObserved  map[string]map[int]time.Time     // sessionID -> stepIndex -> observedAt
+	rawRecs       map[string][]domain.RequestRecord // origSessionID -> raw parsed records
+	sessionTitles map[string]string                 // origSessionID -> human readable title
+	parentOf      map[string]string                 // childSessionID -> parentSessionID
+	liveObserved  map[string]map[int]time.Time      // origSessionID -> stepIndex -> observedAt
 }
 
 // New 创建并初始化 Store。
-func New(cfg model.AppConfig) *Store {
+func New(cfg domain.AppConfig) *Store {
 	return &Store{
 		startedAt:     time.Now(),
-		config:        cfg,
+		cfg:           cfg,
 		watchActive:   cfg.WatchEnabled,
 		fileModTimes:  make(map[string]time.Time),
 		fileSizes:     make(map[string]int64),
-		sessionRecs:   make(map[string][]model.RequestRecord),
+		rawRecs:       make(map[string][]domain.RequestRecord),
 		sessionTitles: make(map[string]string),
+		parentOf:      make(map[string]string),
 		liveObserved:  make(map[string]map[int]time.Time),
 	}
 }
 
-// GetConfig 返回当前配置副本。
-func (s *Store) GetConfig() model.AppConfig {
+func (s *Store) GetConfig() domain.AppConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cfg := s.config
-	cfg.PricingRules = append([]model.PricingRule(nil), s.config.PricingRules...)
+	cfg := s.cfg
+	cfg.PricingRules = append([]domain.PricingRule(nil), s.cfg.PricingRules...)
 	return cfg
 }
 
-// UpdateConfig 更新配置并立即重算现有记录的参考费用。
-func (s *Store) UpdateConfig(cfg model.AppConfig) error {
-	if err := pricing.SaveConfig(cfg); err != nil {
+func (s *Store) UpdateConfig(cfg domain.AppConfig) error {
+	if err := config.Save(cfg); err != nil {
 		return err
 	}
 	s.mu.Lock()
-	dirChanged := s.config.AntigravityBrainDir != cfg.AntigravityBrainDir
-	s.config = cfg
+	dirChanged := s.cfg.AntigravityBrainDir != cfg.AntigravityBrainDir
+	s.cfg = cfg
 	s.watchActive = cfg.WatchEnabled
-	// 按新定价表重算内存中所有记录的费用
-	for sid, recs := range s.sessionRecs {
+	for sid, recs := range s.rawRecs {
 		for i := range recs {
 			c, saved := pricing.EstimateCost(
 				recs[i].ActualModel,
@@ -75,13 +75,14 @@ func (s *Store) UpdateConfig(cfg model.AppConfig) error {
 			recs[i].CostUSD = c
 			recs[i].SavedCostUSD = saved
 		}
-		s.sessionRecs[sid] = recs
+		s.rawRecs[sid] = recs
 	}
 	if dirChanged {
 		s.fileModTimes = make(map[string]time.Time)
 		s.fileSizes = make(map[string]int64)
-		s.sessionRecs = make(map[string][]model.RequestRecord)
+		s.rawRecs = make(map[string][]domain.RequestRecord)
 		s.sessionTitles = make(map[string]string)
+		s.parentOf = make(map[string]string)
 	}
 	s.mu.Unlock()
 
@@ -91,33 +92,29 @@ func (s *Store) UpdateConfig(cfg model.AppConfig) error {
 	return nil
 }
 
-// SetWatchActive 更新监听运行态并持久化。
 func (s *Store) SetWatchActive(active bool) error {
 	s.mu.Lock()
 	s.watchActive = active
-	s.config.WatchEnabled = active
-	cfg := s.config
+	s.cfg.WatchEnabled = active
+	cfg := s.cfg
 	s.mu.Unlock()
-	return pricing.SaveConfig(cfg)
+	return config.Save(cfg)
 }
 
-// IsWatchActive 返回当前是否处于实时监听中。
 func (s *Store) IsWatchActive() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.watchActive
 }
 
-// ScanAll 扫描 Antigravity 目录并增量解析发生变化或新增的 transcript.jsonl 文件。
-// isLive 为 true 表示本次由实时监听触发，新增出现的步骤会记录落盘时刻以估算耗时。
-// 返回是否存在数据变更。
+// ScanAll 扫描 Antigravity 目录、增量解析日志并自动维护「子代理 -> 主会话」归并拓扑。
 func (s *Store) ScanAll(isLive bool) (bool, error) {
 	s.mu.RLock()
-	brainDir := s.config.AntigravityBrainDir
-	rules := append([]model.PricingRule(nil), s.config.PricingRules...)
+	brainDir := s.cfg.AntigravityBrainDir
+	rules := append([]domain.PricingRule(nil), s.cfg.PricingRules...)
 	s.mu.RUnlock()
 
-	files, err := parser.DiscoverAntigravityTranscripts(brainDir)
+	files, err := antigravity.DiscoverTranscripts(brainDir)
 	if err != nil {
 		return false, err
 	}
@@ -126,8 +123,7 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 	now := time.Now()
 
 	for sessionID, path := range files {
-		// 同步检查会话标题（annotations/<sessionID>.pbtxt），支持重命名后实时反映
-		title := parser.ReadAntigravitySessionTitle(brainDir, sessionID)
+		title := antigravity.ReadSessionTitle(brainDir, sessionID)
 
 		info, statErr := os.Stat(path)
 		if statErr != nil {
@@ -139,7 +135,7 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 		prevMod, seenMod := s.fileModTimes[path]
 		prevTitle := s.sessionTitles[sessionID]
 		existingSteps := make(map[int]bool)
-		for _, r := range s.sessionRecs[sessionID] {
+		for _, r := range s.rawRecs[sessionID] {
 			existingSteps[r.StepIndex] = true
 		}
 		obsCopy := make(map[int]time.Time)
@@ -148,26 +144,31 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 		}
 		s.mu.RUnlock()
 
-		titleChanged := title != "" && title != prevTitle
-		if titleChanged {
+		if title != "" && title != prevTitle {
 			s.mu.Lock()
 			s.sessionTitles[sessionID] = title
-			if recs, ok := s.sessionRecs[sessionID]; ok {
-				for i := range recs {
-					recs[i].SessionTitle = title
-				}
-				s.sessionRecs[sessionID] = recs
-			}
 			s.mu.Unlock()
 			changed = true
 		}
 
-		if seenSize && seenMod && prevSize == info.Size() && prevMod.Equal(info.ModTime()) {
+		fileModified := !(seenSize && seenMod && prevSize == info.Size() && prevMod.Equal(info.ModTime()))
+		if !fileModified {
 			continue
 		}
 
-		// 若为实时增量更新，预解析找出新出现的 step 并记录落盘时间
-		recs, parseErr := parser.ParseAntigravityTranscript(path, sessionID, rules, obsCopy)
+		// 扫描该会话是否委派了子代理，建立 parent -> child 归属边
+		spawned := antigravity.ExtractSpawnedSubagents(path, sessionID, files)
+		if len(spawned) > 0 {
+			s.mu.Lock()
+			for _, childID := range spawned {
+				if _, already := s.parentOf[childID]; !already {
+					s.parentOf[childID] = sessionID
+				}
+			}
+			s.mu.Unlock()
+		}
+
+		recs, parseErr := antigravity.ParseTranscript(path, sessionID, rules, obsCopy)
 		if parseErr != nil {
 			continue
 		}
@@ -183,16 +184,10 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 				}
 			}
 			if newObsAdded {
-				recs, parseErr = parser.ParseAntigravityTranscript(path, sessionID, rules, obsCopy)
+				recs, parseErr = antigravity.ParseTranscript(path, sessionID, rules, obsCopy)
 				if parseErr != nil {
 					continue
 				}
-			}
-		}
-
-		if title != "" {
-			for i := range recs {
-				recs[i].SessionTitle = title
 			}
 		}
 
@@ -202,7 +197,7 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 		if title != "" {
 			s.sessionTitles[sessionID] = title
 		}
-		s.sessionRecs[sessionID] = recs
+		s.rawRecs[sessionID] = recs
 		if len(obsCopy) > 0 {
 			s.liveObserved[sessionID] = obsCopy
 		}
@@ -218,25 +213,52 @@ func (s *Store) ScanAll(isLive bool) (bool, error) {
 	return changed, nil
 }
 
-// GetDashboardStats 聚合生成 FlClash 风格仪表盘所需的全部卡片指标。
-func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
+// collectAllRecordsLocked 汇总所有记录并将子代理会话自动归并至其所属根主会话。
+func (s *Store) collectAllRecordsLocked() []domain.RequestRecord {
+	var all []domain.RequestRecord
+	for origSID, recs := range s.rawRecs {
+		rootSID := antigravity.ResolveRootSession(origSID, s.parentOf)
+		rootTitle := s.sessionTitles[rootSID]
+		isSub := rootSID != origSID
+
+		for _, r := range recs {
+			r.SessionID = rootSID
+			r.SessionTitle = rootTitle
+			if isSub {
+				r.SubagentSessionID = origSID
+			} else {
+				r.SubagentSessionID = ""
+			}
+			all = append(all, r)
+		}
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Timestamp != all[j].Timestamp {
+			return all[i].Timestamp > all[j].Timestamp
+		}
+		return all[i].StepIndex > all[j].StepIndex
+	})
+	return all
+}
+
+func (s *Store) GetDashboardStats(rangeKey string) domain.DashboardStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	allRecs := s.collectAllRecordsLocked()
 	filtered := filterByRange(allRecs, rangeKey)
 
-	stats := model.DashboardStats{
+	stats := domain.DashboardStats{
 		RangeKey:        normalizeRangeKey(rangeKey),
 		WatchActive:     s.watchActive,
 		UptimeSeconds:   int64(time.Since(s.startedAt).Seconds()),
-		DailyBudgetUSD:  s.config.DailyBudgetUSD,
+		DailyBudgetUSD:  s.cfg.DailyBudgetUSD,
 		LastUpdatedUnix: s.lastSyncAt.UnixMilli(),
 	}
 
 	sessionSet := make(map[string]struct{})
-	modelMap := make(map[string]*model.ModelBreakdown)
-	agentMap := make(map[string]*model.AgentBreakdown)
+	modelMap := make(map[string]*domain.ModelBreakdown)
+	agentMap := make(map[string]*domain.AgentBreakdown)
 	agentSessions := make(map[string]map[string]struct{})
 	recentModelsSeen := make(map[string]struct{})
 	var speedSum float64
@@ -272,7 +294,6 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 			durationSum += *r.DurationSeconds
 		}
 
-		// 按模型聚合
 		mKey := r.SentModel
 		if mKey == "" {
 			mKey = r.ActualModel
@@ -282,7 +303,7 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		}
 		mb, ok := modelMap[mKey]
 		if !ok {
-			mb = &model.ModelBreakdown{Model: mKey}
+			mb = &domain.ModelBreakdown{Model: mKey}
 			modelMap[mKey] = mb
 		}
 		recTotal := r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
@@ -293,14 +314,13 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		mb.TotalTokens += recTotal
 		mb.CostUSD += r.CostUSD
 
-		// 按 Agent 聚合
 		agKey := r.Agent
 		if agKey == "" {
 			agKey = "Unknown"
 		}
 		ab, ok := agentMap[agKey]
 		if !ok {
-			ab = &model.AgentBreakdown{Agent: agKey}
+			ab = &domain.AgentBreakdown{Agent: agKey}
 			agentMap[agKey] = ab
 			agentSessions[agKey] = make(map[string]struct{})
 		}
@@ -317,7 +337,6 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 
 	stats.ActiveSessions = len(sessionSet)
 	stats.TotalTokens = stats.TotalInputTokens + stats.TotalOutputTokens + stats.TotalCacheRead + stats.TotalCacheWrite
-	// 严格按行业标准计算加权缓存命中率：ΣcacheRead / Σ(input + cacheRead + cacheWrite)
 	if totalIn := stats.TotalInputTokens + stats.TotalCacheRead + stats.TotalCacheWrite; totalIn > 0 {
 		stats.AvgCacheHitRate = float64(stats.TotalCacheRead) / float64(totalIn) * 100.0
 	}
@@ -326,7 +345,6 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 	}
 	if len(durations) > 0 {
 		stats.AvgDurationSeconds = durationSum / float64(len(durations))
-		// 仅在有效耗时样本数 >= 5 时采用标准 Nearest-Rank 法计算 P95，避免少量样本失真
 		if len(durations) >= 5 {
 			sort.Float64s(durations)
 			rank := int(0.95*float64(len(durations)) + 0.999999)
@@ -340,7 +358,6 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		}
 	}
 
-	// 模型分布按费用优先、总 Token 其次降序排列
 	for _, mb := range modelMap {
 		if stats.TotalTokens > 0 {
 			mb.SharePercent = float64(mb.TotalTokens) / float64(stats.TotalTokens) * 100.0
@@ -354,7 +371,6 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		return stats.ModelDistributions[i].TotalTokens > stats.ModelDistributions[j].TotalTokens
 	})
 
-	// Agent 分布
 	for agKey, ab := range agentMap {
 		ab.Sessions = len(agentSessions[agKey])
 		if stats.TotalTokens > 0 {
@@ -366,35 +382,26 @@ func (s *Store) GetDashboardStats(rangeKey string) model.DashboardStats {
 		return stats.AgentDistributions[i].TotalTokens > stats.AgentDistributions[j].TotalTokens
 	})
 
-	// 时间趋势聚合（今日按小时，其余按天）
 	stats.TimeSeries = buildTimeSeries(filtered, stats.RangeKey)
-	// 近 5 小时滚动配额窗口统计（基于全量记录计算，不受周期筛选影响）
 	stats.Rolling5h = buildRollingWindow(allRecs, 5)
-	// 高消耗 Top 5 会话
 	stats.TopSessions = s.buildTopSessionsLocked(filtered, 5)
-
-	// 构造仪表盘趋势曲线数据（取按时间升序的最近 20 条请求）
 	stats.InputSparkline, stats.OutputSparkline = buildSparklines(filtered)
 
-	// 附带最新 6 条请求，供仪表盘直接呈现实时请求流
 	recentCount := len(filtered)
 	if recentCount > 6 {
 		recentCount = 6
 	}
 	if recentCount > 0 {
-		stats.RecentRequests = append([]model.RequestRecord(nil), filtered[:recentCount]...)
+		stats.RecentRequests = append([]domain.RequestRecord(nil), filtered[:recentCount]...)
 	} else {
-		stats.RecentRequests = []model.RequestRecord{}
+		stats.RecentRequests = []domain.RequestRecord{}
 	}
 
-	// 构造数据源健康状态（Antigravity 已接入，Codex / Claude Code 预留并检测本地目录存在性）
 	stats.DataSources = s.buildDataSourceStatusesLocked(len(allRecs))
-
 	return stats
 }
 
-// QueryRequests 查询并筛选请求明细表数据。
-func (s *Store) QueryRequests(q model.RequestQuery) model.RequestListResult {
+func (s *Store) QueryRequests(q domain.RequestQuery) domain.RequestListResult {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -413,7 +420,7 @@ func (s *Store) QueryRequests(q model.RequestQuery) model.RequestListResult {
 	inRange := filterByRange(allRecs, q.RangeKey)
 	searchLower := strings.ToLower(strings.TrimSpace(q.Search))
 
-	var matched []model.RequestRecord
+	var matched []domain.RequestRecord
 	for _, r := range inRange {
 		if q.Agent != "" && !strings.EqualFold(r.Agent, q.Agent) {
 			continue
@@ -459,7 +466,7 @@ func (s *Store) QueryRequests(q model.RequestQuery) model.RequestListResult {
 	}
 	sort.Strings(models)
 
-	return model.RequestListResult{
+	return domain.RequestListResult{
 		Items:        matched[offset:end],
 		Total:        len(matched),
 		Agents:       agents,
@@ -468,22 +475,21 @@ func (s *Store) QueryRequests(q model.RequestQuery) model.RequestListResult {
 	}
 }
 
-// GetSessions 返回按最近活跃时间倒序排列的会话消耗汇总（含单会话上下文增长轨迹）。
-func (s *Store) GetSessions(rangeKey string) []model.SessionSummary {
+// GetSessions 仅返回根主会话（所有派生的子 Agent 请求与费用均已归入其所属主会话）。
+func (s *Store) GetSessions(rangeKey string) []domain.SessionSummary {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	allRecs := s.collectAllRecordsLocked()
 	filtered := filterByRange(allRecs, rangeKey)
 
-	bySession := make(map[string][]model.RequestRecord)
+	bySession := make(map[string][]domain.RequestRecord)
 	for _, r := range filtered {
 		bySession[r.SessionID] = append(bySession[r.SessionID], r)
 	}
 
-	var result []model.SessionSummary
+	var result []domain.SessionSummary
 	for sid, recs := range bySession {
-		// 会话内按步序升序排列，便于绘制上下文增长折线
 		sort.Slice(recs, func(i, j int) bool {
 			if recs[i].Timestamp != recs[j].Timestamp {
 				return recs[i].Timestamp < recs[j].Timestamp
@@ -491,7 +497,7 @@ func (s *Store) GetSessions(rangeKey string) []model.SessionSummary {
 			return recs[i].StepIndex < recs[j].StepIndex
 		})
 
-		summary := model.SessionSummary{
+		summary := domain.SessionSummary{
 			SessionID:    sid,
 			SessionTitle: s.sessionTitles[sid],
 			Agent:        recs[0].Agent,
@@ -500,29 +506,34 @@ func (s *Store) GetSessions(rangeKey string) []model.SessionSummary {
 			RequestCount: len(recs),
 		}
 		modelFreq := make(map[string]int)
-		steps := make([]model.SessionStepPoint, 0, len(recs))
+		subSet := make(map[string]struct{})
+		steps := make([]domain.SessionStepPoint, 0, len(recs))
 
 		for _, r := range recs {
 			summary.TotalInput += r.InputTokens
 			summary.TotalOutput += r.OutputTokens
 			summary.TotalCacheRead += r.CacheRead
 			summary.TotalCostUSD += r.CostUSD
+			if r.SubagentSessionID != "" {
+				subSet[r.SubagentSessionID] = struct{}{}
+			}
 			ctxTotal := r.InputTokens + r.CacheRead
 			if ctxTotal > summary.PeakContextTokens {
 				summary.PeakContextTokens = ctxTotal
 			}
 			modelFreq[r.ActualModel]++
-			steps = append(steps, model.SessionStepPoint{
-				RecordID:     r.ID,
-				StepIndex:    r.StepIndex,
-				Timestamp:    r.Timestamp,
-				Model:        r.ActualModel,
-				InputTokens:  r.InputTokens,
-				CacheRead:    r.CacheRead,
-				ContextTotal: ctxTotal,
-				OutputTokens: r.OutputTokens,
-				CacheHitRate: r.CacheHitRate,
-				CostUSD:      r.CostUSD,
+			steps = append(steps, domain.SessionStepPoint{
+				RecordID:          r.ID,
+				StepIndex:         r.StepIndex,
+				Timestamp:         r.Timestamp,
+				Model:             r.ActualModel,
+				InputTokens:       r.InputTokens,
+				CacheRead:         r.CacheRead,
+				ContextTotal:      ctxTotal,
+				OutputTokens:      r.OutputTokens,
+				CacheHitRate:      r.CacheHitRate,
+				CostUSD:           r.CostUSD,
+				SubagentSessionID: r.SubagentSessionID,
 			})
 		}
 
@@ -536,6 +547,7 @@ func (s *Store) GetSessions(rangeKey string) []model.SessionSummary {
 		if totalIn := summary.TotalInput + summary.TotalCacheRead; totalIn > 0 {
 			summary.AvgCacheHitRate = float64(summary.TotalCacheRead) / float64(totalIn) * 100.0
 		}
+		summary.SubagentCount = len(subSet)
 		summary.Steps = steps
 		result = append(result, summary)
 	}
@@ -546,44 +558,24 @@ func (s *Store) GetSessions(rangeKey string) []model.SessionSummary {
 	return result
 }
 
-// collectAllRecordsLocked 汇总全部记录并按时间降序（最新在前）排序。
-func (s *Store) collectAllRecordsLocked() []model.RequestRecord {
-	var all []model.RequestRecord
-	for _, recs := range s.sessionRecs {
-		all = append(all, recs...)
-	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].Timestamp != all[j].Timestamp {
-			return all[i].Timestamp > all[j].Timestamp
-		}
-		return all[i].StepIndex > all[j].StepIndex
-	})
-	return all
-}
-
-// GetRequestByID 根据唯一 ID 返回单条完整请求记录（供会话页点击条形图打开详情抽屉）。
-func (s *Store) GetRequestByID(id string) *model.RequestRecord {
+func (s *Store) GetRequestByID(id string) *domain.RequestRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, recs := range s.sessionRecs {
-		for i := range recs {
-			if recs[i].ID == id {
-				cp := recs[i]
-				return &cp
-			}
+	for _, r := range s.collectAllRecordsLocked() {
+		if r.ID == id {
+			cp := r
+			return &cp
 		}
 	}
 	return nil
 }
 
-// buildTimeSeries 按时间粒度聚合消费趋势：today 按小时，其他范围按日期（自动补齐空桶）。
-func buildTimeSeries(recs []model.RequestRecord, rangeKey string) []model.TimeBucket {
+func buildTimeSeries(recs []domain.RequestRecord, rangeKey string) []domain.TimeBucket {
 	now := time.Now()
-	buckets := make(map[string]*model.TimeBucket)
+	buckets := make(map[string]*domain.TimeBucket)
 	var keys []string
 
 	if rangeKey == "today" {
-		// 仅保留截至当前小时（至少 8 小时窗口）以保证图表紧凑饱满
 		endHour := now.Hour()
 		startHour := 0
 		if endHour >= 12 {
@@ -592,14 +584,14 @@ func buildTimeSeries(recs []model.RequestRecord, rangeKey string) []model.TimeBu
 		for h := startHour; h <= endHour; h++ {
 			k := fmt.Sprintf("%02d", h)
 			keys = append(keys, k)
-			buckets[k] = &model.TimeBucket{Key: k, Label: fmt.Sprintf("%02d:00", h)}
+			buckets[k] = &domain.TimeBucket{Key: k, Label: fmt.Sprintf("%02d:00", h)}
 		}
 		for _, r := range recs {
 			t := time.UnixMilli(r.Timestamp).Local()
 			k := fmt.Sprintf("%02d", t.Hour())
 			b, ok := buckets[k]
 			if !ok {
-				b = &model.TimeBucket{Key: k, Label: fmt.Sprintf("%02d:00", t.Hour())}
+				b = &domain.TimeBucket{Key: k, Label: fmt.Sprintf("%02d:00", t.Hour())}
 				buckets[k] = b
 				keys = append(keys, k)
 			}
@@ -612,20 +604,19 @@ func buildTimeSeries(recs []model.RequestRecord, rangeKey string) []model.TimeBu
 			days = 14
 		}
 		if rangeKey == "all" {
-			// 全部模式：以实际有数据的日期为基准，至少覆盖最近 7 天
 			daySet := make(map[string]struct{})
 			for i := 6; i >= 0; i-- {
 				d := now.AddDate(0, 0, -i)
 				k := d.Format("2006-01-02")
 				daySet[k] = struct{}{}
-				buckets[k] = &model.TimeBucket{Key: k, Label: d.Format("01-02")}
+				buckets[k] = &domain.TimeBucket{Key: k, Label: d.Format("01-02")}
 			}
 			for _, r := range recs {
 				d := time.UnixMilli(r.Timestamp).Local()
 				k := d.Format("2006-01-02")
 				b, ok := buckets[k]
 				if !ok {
-					b = &model.TimeBucket{Key: k, Label: d.Format("01-02")}
+					b = &domain.TimeBucket{Key: k, Label: d.Format("01-02")}
 					buckets[k] = b
 					daySet[k] = struct{}{}
 				}
@@ -643,7 +634,7 @@ func buildTimeSeries(recs []model.RequestRecord, rangeKey string) []model.TimeBu
 				d := now.AddDate(0, 0, -i)
 				k := d.Format("2006-01-02")
 				keys = append(keys, k)
-				buckets[k] = &model.TimeBucket{Key: k, Label: d.Format("01-02")}
+				buckets[k] = &domain.TimeBucket{Key: k, Label: d.Format("01-02")}
 			}
 			for _, r := range recs {
 				d := time.UnixMilli(r.Timestamp).Local()
@@ -655,14 +646,14 @@ func buildTimeSeries(recs []model.RequestRecord, rangeKey string) []model.TimeBu
 		}
 	}
 
-	out := make([]model.TimeBucket, 0, len(keys))
+	out := make([]domain.TimeBucket, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, *buckets[k])
 	}
 	return out
 }
 
-func addRecordToBucket(b *model.TimeBucket, r model.RequestRecord) {
+func addRecordToBucket(b *domain.TimeBucket, r domain.RequestRecord) {
 	b.InputTokens += r.InputTokens
 	b.OutputTokens += r.OutputTokens
 	b.CacheRead += r.CacheRead
@@ -672,9 +663,9 @@ func addRecordToBucket(b *model.TimeBucket, r model.RequestRecord) {
 	b.Requests++
 }
 
-func buildRollingWindow(allRecs []model.RequestRecord, hours int) model.RollingWindowStats {
+func buildRollingWindow(allRecs []domain.RequestRecord, hours int) domain.RollingWindowStats {
 	cutoff := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
-	win := model.RollingWindowStats{WindowHours: hours}
+	win := domain.RollingWindowStats{WindowHours: hours}
 	var earliest int64
 	for _, r := range allRecs {
 		if r.Timestamp < cutoff {
@@ -699,14 +690,14 @@ func buildRollingWindow(allRecs []model.RequestRecord, hours int) model.RollingW
 	return win
 }
 
-func (s *Store) buildTopSessionsLocked(recs []model.RequestRecord, limit int) []model.TopSessionItem {
-	bySession := make(map[string][]model.RequestRecord)
+func (s *Store) buildTopSessionsLocked(recs []domain.RequestRecord, limit int) []domain.TopSessionItem {
+	bySession := make(map[string][]domain.RequestRecord)
 	for _, r := range recs {
 		bySession[r.SessionID] = append(bySession[r.SessionID], r)
 	}
-	items := make([]model.TopSessionItem, 0, len(bySession))
+	items := make([]domain.TopSessionItem, 0, len(bySession))
 	for sid, list := range bySession {
-		item := model.TopSessionItem{
+		item := domain.TopSessionItem{
 			SessionID:    sid,
 			SessionTitle: s.sessionTitles[sid],
 			Agent:        list[0].Agent,
@@ -714,10 +705,14 @@ func (s *Store) buildTopSessionsLocked(recs []model.RequestRecord, limit int) []
 		}
 		var inSum, cacheSum int64
 		modelFreq := make(map[string]int)
+		subSet := make(map[string]struct{})
 		for _, r := range list {
 			inSum += r.InputTokens
 			cacheSum += r.CacheRead
 			item.TotalCostUSD += r.CostUSD
+			if r.SubagentSessionID != "" {
+				subSet[r.SubagentSessionID] = struct{}{}
+			}
 			if ctx := r.InputTokens + r.CacheRead; ctx > item.PeakContextTokens {
 				item.PeakContextTokens = ctx
 			}
@@ -733,6 +728,7 @@ func (s *Store) buildTopSessionsLocked(recs []model.RequestRecord, limit int) []
 				item.PrimaryModel = m
 			}
 		}
+		item.SubagentCount = len(subSet)
 		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -753,7 +749,7 @@ func normalizeRangeKey(rangeKey string) string {
 	}
 }
 
-func filterByRange(recs []model.RequestRecord, rangeKey string) []model.RequestRecord {
+func filterByRange(recs []domain.RequestRecord, rangeKey string) []domain.RequestRecord {
 	key := normalizeRangeKey(rangeKey)
 	if key == "all" {
 		return recs
@@ -769,7 +765,7 @@ func filterByRange(recs []model.RequestRecord, rangeKey string) []model.RequestR
 		cutoff = now.AddDate(0, 0, -30)
 	}
 	cutoffMs := cutoff.UnixMilli()
-	var out []model.RequestRecord
+	var out []domain.RequestRecord
 	for _, r := range recs {
 		if r.Timestamp >= cutoffMs {
 			out = append(out, r)
@@ -778,32 +774,31 @@ func filterByRange(recs []model.RequestRecord, rangeKey string) []model.RequestR
 	return out
 }
 
-func buildSparklines(descRecs []model.RequestRecord) ([]model.SparkPoint, []model.SparkPoint) {
+func buildSparklines(descRecs []domain.RequestRecord) ([]domain.SparkPoint, []domain.SparkPoint) {
 	if len(descRecs) == 0 {
-		return []model.SparkPoint{}, []model.SparkPoint{}
+		return []domain.SparkPoint{}, []domain.SparkPoint{}
 	}
-	// 取最近的 20 条记录并翻转为时间升序，用于呈现平滑的节奏脉搏曲线
 	n := len(descRecs)
 	if n > 20 {
 		n = 20
 	}
-	inPts := make([]model.SparkPoint, 0, n)
-	outPts := make([]model.SparkPoint, 0, n)
+	inPts := make([]domain.SparkPoint, 0, n)
+	outPts := make([]domain.SparkPoint, 0, n)
 	for i := n - 1; i >= 0; i-- {
 		r := descRecs[i]
 		lbl := time.UnixMilli(r.Timestamp).Local().Format("15:04")
-		inPts = append(inPts, model.SparkPoint{Label: lbl, Value: float64(r.InputTokens)})
-		outPts = append(outPts, model.SparkPoint{Label: lbl, Value: float64(r.OutputTokens)})
+		inPts = append(inPts, domain.SparkPoint{Label: lbl, Value: float64(r.InputTokens)})
+		outPts = append(outPts, domain.SparkPoint{Label: lbl, Value: float64(r.OutputTokens)})
 	}
 	return inPts, outPts
 }
 
-func (s *Store) buildDataSourceStatusesLocked(totalAntigravityRecs int) []model.DataSourceStatus {
+func (s *Store) buildDataSourceStatusesLocked(totalAntigravityRecs int) []domain.DataSourceStatus {
 	home, _ := os.UserHomeDir()
 	agStatus := "active"
 	if !s.watchActive {
 		agStatus = "paused"
-	} else if _, err := os.Stat(s.config.AntigravityBrainDir); err != nil {
+	} else if _, err := os.Stat(s.cfg.AntigravityBrainDir); err != nil {
 		agStatus = "not_found"
 	}
 
@@ -819,39 +814,39 @@ func (s *Store) buildDataSourceStatusesLocked(totalAntigravityRecs int) []model.
 		claudeStatus = "not_found"
 	}
 
-	return []model.DataSourceStatus{
+	return []domain.DataSourceStatus{
 		{
 			ID:            "antigravity",
 			Name:          "Antigravity",
-			Mode:          "本地会话日志（只读）",
+			Mode:          "本地会话日志",
 			Status:        agStatus,
-			Path:          s.config.AntigravityBrainDir,
+			Path:          s.cfg.AntigravityBrainDir,
 			FileCount:     s.fileCount,
 			RecordCount:   totalAntigravityRecs,
 			LastSyncUnix:  s.lastSyncAt.UnixMilli(),
-			ComplianceTag: "零代理 · 纯本地只读",
+			ComplianceTag: "本地只读",
 		},
 		{
 			ID:            "codex",
 			Name:          "Codex CLI",
-			Mode:          "本地 JSONL / 官方 OTel（Phase 2）",
+			Mode:          "本地 JSONL / OpenTelemetry",
 			Status:        codexStatus,
 			Path:          codexDir,
 			FileCount:     0,
 			RecordCount:   0,
 			LastSyncUnix:  0,
-			ComplianceTag: "官方 OTel & 本地日志",
+			ComplianceTag: "即将支持",
 		},
 		{
 			ID:            "claude-code",
 			Name:          "Claude Code",
-			Mode:          "官方 OpenTelemetry（Phase 2）",
+			Mode:          "OpenTelemetry (OTLP)",
 			Status:        claudeStatus,
 			Path:          claudeDir,
 			FileCount:     0,
 			RecordCount:   0,
 			LastSyncUnix:  0,
-			ComplianceTag: "官方 OTLP 遥测",
+			ComplianceTag: "即将支持",
 		},
 	}
 }

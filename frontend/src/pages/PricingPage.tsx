@@ -1,5 +1,5 @@
 import { Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { resetDefaultPricing, saveConfig } from '../lib/bridge';
 import type { AppConfig, PricingRule } from '../types/api';
 
@@ -8,8 +8,12 @@ interface PricingPageProps {
   onConfigSaved: (cfg: AppConfig) => void;
 }
 
-export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
+export const PricingPage = memo(function PricingPage({
+  config,
+  onConfigSaved,
+}: PricingPageProps) {
   const [rules, setRules] = useState<PricingRule[]>([]);
+  const [providerFilter, setProviderFilter] = useState<string>('');
   const [budget, setBudget] = useState<number>(5);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -21,6 +25,21 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
     }
   }, [config]);
 
+  const providers = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of rules) {
+      const p = r.provider || 'Custom';
+      counts.set(p, (counts.get(p) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+  }, [rules]);
+
+  const visibleEntries = useMemo(() => {
+    return rules
+      .map((rule, index) => ({ rule, index }))
+      .filter(({ rule }) => !providerFilter || rule.provider === providerFilter);
+  }, [rules, providerFilter]);
+
   const updateRule = (idx: number, patch: Partial<PricingRule>) => {
     setRules((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
   };
@@ -30,7 +49,7 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
       {
         modelPattern: 'custom-model',
         displayName: '自定义模型',
-        provider: 'Custom',
+        provider: providerFilter || 'Custom',
         inputPerMillion: 1.0,
         outputPerMillion: 5.0,
         cacheReadPerMillion: 0.1,
@@ -76,17 +95,17 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
     <div className="h-full flex flex-col px-7 pb-6 pt-1 gap-4 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-tight text-[var(--tp-text-primary)]">
+          <h1 className="text-[23px] font-semibold tracking-tight text-[var(--tp-text-primary)]">
             模型定价表
           </h1>
           <p className="text-[12px] text-[var(--tp-text-muted)] mt-0.5">
-            单位：USD / 每百万 Token（按最长前缀匹配，保存后立即重算历史与实时参考费用）
+            预置 Gemini / Claude / OpenAI 官网公开单价（USD / 每百万 Token，最长前缀优先匹配）
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center gap-2 px-3 h-9 rounded-xl bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[12.5px]">
-            <span className="text-[var(--tp-text-secondary)]">日预算参考 ($)</span>
+            <span className="text-[var(--tp-text-secondary)]">日预算 ($)</span>
             <input
               type="number"
               min="0.5"
@@ -102,7 +121,7 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
             onClick={addRule}
             className="h-9 px-3 rounded-xl border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[13px] font-medium text-[var(--tp-text-primary)] hover:bg-[var(--tp-surface-subtle)] flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> 新增模型
+            <Plus className="w-4 h-4" /> 新增
           </button>
 
           <button
@@ -110,7 +129,7 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
             onClick={() => void handleReset()}
             className="h-9 px-3 rounded-xl border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[13px] font-medium text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)] flex items-center gap-1.5 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> 恢复默认
+            <RotateCcw className="w-3.5 h-3.5" /> 恢复官方默认
           </button>
 
           <button
@@ -118,7 +137,7 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
             disabled={saving}
             onClick={() => void handleSave()}
             style={{ backgroundColor: 'var(--tp-accent)' }}
-            className="h-9 px-4 rounded-xl text-white text-[13px] font-medium hover:brightness-105 flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+            className="h-9 px-4 rounded-xl text-white text-[13px] font-medium hover:brightness-105 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
             {savedNotice ? '已保存并重算' : '保存配置'}
@@ -126,13 +145,47 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
         </div>
       </div>
 
+      {/* 按厂商筛选胶囊 */}
+      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+        <button
+          type="button"
+          onClick={() => setProviderFilter('')}
+          style={!providerFilter ? { backgroundColor: 'var(--tp-accent)' } : undefined}
+          className={`h-8 px-3 rounded-xl text-[12px] font-medium transition-colors cursor-pointer ${
+            !providerFilter
+              ? 'text-white'
+              : 'bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)]'
+          }`}
+        >
+          全部 ({rules.length})
+        </button>
+        {providers.map((p) => {
+          const active = providerFilter === p.name;
+          return (
+            <button
+              key={p.name}
+              type="button"
+              onClick={() => setProviderFilter(active ? '' : p.name)}
+              style={active ? { backgroundColor: 'var(--tp-accent)' } : undefined}
+              className={`h-8 px-3 rounded-xl text-[12px] font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'text-white'
+                  : 'bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)]'
+              }`}
+            >
+              {p.name} ({p.count})
+            </button>
+          );
+        })}
+      </div>
+
       <div className="bento-card flex-1 min-h-0 overflow-auto">
         <table className="w-full text-left border-collapse text-[13px]">
-          <thead className="sticky top-0 bg-[var(--tp-card-bg)] border-b border-[var(--tp-divider)] text-[12px] text-[var(--tp-text-secondary)]">
+          <thead className="sticky top-0 z-10 bg-[var(--tp-card-bg)] border-b border-[var(--tp-divider)] text-[12px] text-[var(--tp-text-secondary)]">
             <tr>
               <th className="py-3.5 pl-5 pr-3">匹配前缀</th>
-              <th className="py-3.5 px-3">展示名称</th>
-              <th className="py-3.5 px-3">系列</th>
+              <th className="py-3.5 px-3">模型名称</th>
+              <th className="py-3.5 px-3">厂商</th>
               <th className="py-3.5 px-3 text-right">输入 ($/1M)</th>
               <th className="py-3.5 px-3 text-right">输出 ($/1M)</th>
               <th className="py-3.5 px-3 text-right">缓存读 ($/1M)</th>
@@ -141,7 +194,7 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--tp-divider)]">
-            {rules.map((r, idx) => (
+            {visibleEntries.map(({ rule: r, index: idx }) => (
               <tr key={`${r.modelPattern}-${idx}`} className="hover:bg-[var(--tp-surface-subtle)]/50">
                 <td className="py-2.5 pl-5 pr-3">
                   <input
@@ -154,7 +207,8 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
                   <input
                     value={r.displayName}
                     onChange={(e) => updateRule(idx, { displayName: e.target.value })}
-                    className="w-36 px-2.5 py-1.5 rounded-lg bg-[var(--tp-surface-subtle)] text-[12.5px] text-[var(--tp-text-primary)] outline-none focus:ring-1 focus:ring-[var(--tp-accent)]"
+                    title={r.note}
+                    className="w-40 px-2.5 py-1.5 rounded-lg bg-[var(--tp-surface-subtle)] text-[12.5px] text-[var(--tp-text-primary)] outline-none focus:ring-1 focus:ring-[var(--tp-accent)]"
                   />
                 </td>
                 <td className="py-2.5 px-3">
@@ -203,7 +257,7 @@ export function PricingPage({ config, onConfigSaved }: PricingPageProps) {
       </div>
     </div>
   );
-}
+});
 
 function NumInput({
   value,

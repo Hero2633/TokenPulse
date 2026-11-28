@@ -8,28 +8,33 @@ import type {
   SessionSummary,
 } from '../types/api';
 
+interface BackendService {
+  GetDashboardStats(rangeKey: string): Promise<DashboardStats>;
+  QueryRequests(q: RequestQuery): Promise<RequestListResult>;
+  GetSessions(rangeKey: string): Promise<SessionSummary[]>;
+  GetRequestByID(id: string): Promise<RequestRecord | null>;
+  GetConfig(): Promise<AppConfig>;
+  SaveConfig(cfg: AppConfig): Promise<void>;
+  ResetDefaultPricing(): Promise<AppConfig>;
+  SetAutoStart(enabled: boolean): Promise<boolean>;
+  SetCloseToTray(enabled: boolean): Promise<boolean>;
+  ToggleWatch(enabled: boolean): Promise<boolean>;
+  ForceRefresh(): Promise<void>;
+  SelectBrainDirectory(): Promise<string>;
+  WindowToggleAlwaysOnTop(): Promise<boolean>;
+  WindowMinimize(): Promise<void>;
+  WindowToggleMaximize(): Promise<void>;
+  WindowClose(): Promise<void>;
+}
+
 declare global {
   interface Window {
     go?: {
+      app?: {
+        Service?: BackendService;
+      };
       main?: {
-        App?: {
-          GetDashboardStats(rangeKey: string): Promise<DashboardStats>;
-          QueryRequests(q: RequestQuery): Promise<RequestListResult>;
-          GetSessions(rangeKey: string): Promise<SessionSummary[]>;
-          GetRequestByID(id: string): Promise<RequestRecord | null>;
-          GetConfig(): Promise<AppConfig>;
-          SaveConfig(cfg: AppConfig): Promise<void>;
-          ResetDefaultPricing(): Promise<AppConfig>;
-          SetAutoStart(enabled: boolean): Promise<boolean>;
-          SetCloseToTray(enabled: boolean): Promise<boolean>;
-          ToggleWatch(enabled: boolean): Promise<boolean>;
-          ForceRefresh(): Promise<void>;
-          SelectBrainDirectory(): Promise<string>;
-          WindowToggleAlwaysOnTop(): Promise<boolean>;
-          WindowMinimize(): Promise<void>;
-          WindowToggleMaximize(): Promise<void>;
-          WindowClose(): Promise<void>;
-        };
+        App?: BackendService;
       };
     };
     runtime?: {
@@ -43,8 +48,8 @@ declare global {
   }
 }
 
-function getApp() {
-  return window.go?.main?.App;
+function getApp(): BackendService | undefined {
+  return window.go?.app?.Service ?? window.go?.main?.App;
 }
 
 export const isWailsEnv = () => Boolean(getApp());

@@ -12,44 +12,41 @@ import (
 )
 
 const (
-	wmApp            = 0x8000
-	wmTrayCallback   = wmApp + 1
-	wmUserQuit       = wmApp + 2
-	wmLButtonUp      = 0x0202
-	wmLButtonDblClk  = 0x0203
-	wmRButtonUp      = 0x0205
-	wmContextMenu    = 0x007B
-	wmCommand        = 0x0111
-	wmDestroy        = 0x0002
+	wmApp           = 0x8000
+	wmTrayCallback  = wmApp + 1
+	wmUserQuit      = wmApp + 2
+	wmLButtonUp     = 0x0202
+	wmLButtonDblClk = 0x0203
+	wmRButtonUp     = 0x0205
+	wmContextMenu   = 0x007B
+	wmDestroy       = 0x0002
 
-	nimAdd           = 0x00000000
-	nimModify        = 0x00000001
-	nimDelete        = 0x00000002
-	nifMessage       = 0x00000001
-	nifIcon          = 0x00000002
-	nifTip           = 0x00000004
+	nimAdd     = 0x00000000
+	nimDelete  = 0x00000002
+	nifMessage = 0x00000001
+	nifIcon    = 0x00000002
+	nifTip     = 0x00000004
 
-	mfString         = 0x00000000
-	mfSeparator      = 0x00000800
-	tpmBottomAlign   = 0x0020
-	tpmLeftAlign     = 0x0000
-	tpmRightButton   = 0x0002
-	tpmReturnCmd     = 0x0100
+	mfString       = 0x00000000
+	mfSeparator    = 0x00000800
+	tpmBottomAlign = 0x0020
+	tpmLeftAlign   = 0x0000
+	tpmRightButton = 0x0002
+	tpmReturnCmd   = 0x0100
 
-	cmdShowWindow    = 1001
-	cmdToggleWatch   = 1002
-	cmdQuitApp       = 1003
+	cmdShowWindow  = 1001
+	cmdToggleWatch = 1002
+	cmdQuitApp     = 1003
 
-	imageIcon        = 1
-	lrDefaultSize    = 0x00000040
-	idiApplication   = 32512
+	imageIcon      = 1
+	lrDefaultSize  = 0x00000040
+	idiApplication = 32512
 )
 
 var (
 	user32                  = windows.NewLazySystemDLL("user32.dll")
 	shell32                 = windows.NewLazySystemDLL("shell32.dll")
 	kernel32                = windows.NewLazySystemDLL("kernel32.dll")
-
 	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
 	procDestroyWindow       = user32.NewProc("DestroyWindow")
@@ -86,10 +83,7 @@ type wndClassExW struct {
 	hIconSm       uintptr
 }
 
-type point struct {
-	x int32
-	y int32
-}
+type point struct{ x, y int32 }
 
 type msg struct {
 	hwnd    uintptr
@@ -118,7 +112,6 @@ type notifyIconDataW struct {
 	hBalloonIcon     uintptr
 }
 
-// Callbacks 定义托盘交互事件回调。
 type Callbacks struct {
 	OnShow        func()
 	OnToggleWatch func()
@@ -126,7 +119,6 @@ type Callbacks struct {
 	OnQuit        func()
 }
 
-// Manager 管理纯 Go 原生 Windows 系统托盘图标与右键菜单（零 CGO 依赖）。
 type Manager struct {
 	mu   sync.Mutex
 	hwnd uintptr
@@ -140,21 +132,15 @@ var (
 	activeMgr *Manager
 )
 
-// Start 在独立锁定的 OS 线程上启动 Windows 系统托盘消息循环。
 func Start(cb Callbacks) *Manager {
-	m := &Manager{
-		cb:   cb,
-		done: make(chan struct{}),
-	}
+	m := &Manager{cb: cb, done: make(chan struct{})}
 	activeMu.Lock()
 	activeMgr = m
 	activeMu.Unlock()
-
 	go m.runLoop()
 	return m
 }
 
-// Stop 移除系统托盘图标并退出托盘消息循环。
 func (m *Manager) Stop() {
 	if m == nil {
 		return
@@ -185,19 +171,12 @@ func (m *Manager) runLoop() {
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
 	hwnd, _, _ := procCreateWindowExW.Call(
-		0,
-		uintptr(unsafe.Pointer(className)),
-		uintptr(unsafe.Pointer(winTitle)),
-		0,
-		0, 0, 0, 0,
-		0, 0, hInst, 0,
+		0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(winTitle)),
+		0, 0, 0, 0, 0, 0, 0, hInst, 0,
 	)
 	if hwnd == 0 {
 		return
 	}
-
-	// 从当前可执行文件内嵌资源加载 Wails 编译生成的专属应用图标（资源 ID 通常为 3）
-	hIcon := loadEmbeddedAppIcon(hInst)
 
 	var nid notifyIconDataW
 	nid.cbSize = uint32(unsafe.Sizeof(nid))
@@ -205,7 +184,7 @@ func (m *Manager) runLoop() {
 	nid.uID = 1
 	nid.uFlags = nifMessage | nifIcon | nifTip
 	nid.uCallbackMessage = wmTrayCallback
-	nid.hIcon = hIcon
+	nid.hIcon = loadEmbeddedAppIcon(hInst)
 	tipUTF16, _ := syscall.UTF16FromString("TokenPulse · AI Token 实时监控")
 	copy(nid.szTip[:], tipUTF16)
 
@@ -230,15 +209,8 @@ func (m *Manager) runLoop() {
 }
 
 func loadEmbeddedAppIcon(hInst uintptr) uintptr {
-	// Wails winres 将 icon.ico 编译为可执行文件内嵌资源，常见 ID 为 3 或 1 或 2
 	for _, resID := range []uintptr{3, 1, 2, 101} {
-		h, _, _ := procLoadImageW.Call(
-			hInst,
-			resID,
-			imageIcon,
-			16, 16,
-			lrDefaultSize,
-		)
+		h, _, _ := procLoadImageW.Call(hInst, resID, imageIcon, 16, 16, lrDefaultSize)
 		if h != 0 {
 			return h
 		}
@@ -254,8 +226,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 	switch message {
 	case wmTrayCallback:
-		ev := uint32(lParam & 0xFFFF)
-		switch ev {
+		switch uint32(lParam & 0xFFFF) {
 		case wmLButtonUp, wmLButtonDblClk:
 			if m != nil && m.cb.OnShow != nil {
 				go m.cb.OnShow()
@@ -266,16 +237,13 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			}
 		}
 		return 0
-
 	case wmUserQuit:
 		procDestroyWindow.Call(hwnd)
 		return 0
-
 	case wmDestroy:
 		procPostQuitMessage.Call(0)
 		return 0
 	}
-
 	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
 	return ret
 }
@@ -305,13 +273,8 @@ func (m *Manager) showContextMenu(hwnd uintptr) {
 	procSetForegroundWindow.Call(hwnd)
 
 	cmd, _, _ := procTrackPopupMenu.Call(
-		menu,
-		tpmLeftAlign|tpmBottomAlign|tpmRightButton|tpmReturnCmd,
-		uintptr(pt.x),
-		uintptr(pt.y),
-		0,
-		hwnd,
-		0,
+		menu, tpmLeftAlign|tpmBottomAlign|tpmRightButton|tpmReturnCmd,
+		uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0,
 	)
 
 	switch cmd {

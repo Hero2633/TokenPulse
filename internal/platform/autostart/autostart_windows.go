@@ -30,7 +30,7 @@ func IsEnabled() bool {
 	return strings.TrimSpace(val) != ""
 }
 
-// SetEnabled 根据用户选择写入或删除当前用户开机自启动项（无需管理员权限，默认不开启）。
+// SetEnabled 根据用户选择写入或删除当前用户开机自启动项（默认不开启，无需管理员权限）。
 func SetEnabled(enabled bool) error {
 	key, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
 	if err != nil {

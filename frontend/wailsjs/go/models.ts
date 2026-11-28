@@ -1,4 +1,4 @@
-export namespace model {
+export namespace domain {
 	
 	export class AgentBreakdown {
 	    agent: string;
@@ -92,6 +92,24 @@ export namespace model {
 		    return a;
 		}
 	}
+	export class AppInfo {
+	    version: string;
+	    commit: string;
+	    buildDate: string;
+	    repoUrl: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.commit = source["commit"];
+	        this.buildDate = source["buildDate"];
+	        this.repoUrl = source["repoUrl"];
+	    }
+	}
 	export class DataSourceStatus {
 	    id: string;
 	    name: string;
@@ -145,6 +163,7 @@ export namespace model {
 	    rawStatus: string;
 	    sessionId: string;
 	    sessionTitle: string;
+	    subagentSessionId: string;
 	    stepIndex: number;
 	    hasThinking: boolean;
 	    thinkingChars: number;
@@ -180,6 +199,7 @@ export namespace model {
 	        this.rawStatus = source["rawStatus"];
 	        this.sessionId = source["sessionId"];
 	        this.sessionTitle = source["sessionTitle"];
+	        this.subagentSessionId = source["subagentSessionId"];
 	        this.stepIndex = source["stepIndex"];
 	        this.hasThinking = source["hasThinking"];
 	        this.thinkingChars = source["thinkingChars"];
@@ -218,6 +238,7 @@ export namespace model {
 	    agent: string;
 	    primaryModel: string;
 	    requestCount: number;
+	    subagentCount: number;
 	    peakContextTokens: number;
 	    avgCacheHitRate: number;
 	    totalCostUsd: number;
@@ -233,6 +254,7 @@ export namespace model {
 	        this.agent = source["agent"];
 	        this.primaryModel = source["primaryModel"];
 	        this.requestCount = source["requestCount"];
+	        this.subagentCount = source["subagentCount"];
 	        this.peakContextTokens = source["peakContextTokens"];
 	        this.avgCacheHitRate = source["avgCacheHitRate"];
 	        this.totalCostUsd = source["totalCostUsd"];
@@ -472,6 +494,7 @@ export namespace model {
 	    outputTokens: number;
 	    cacheHitRate: number;
 	    costUsd: number;
+	    subagentSessionId: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SessionStepPoint(source);
@@ -489,6 +512,7 @@ export namespace model {
 	        this.outputTokens = source["outputTokens"];
 	        this.cacheHitRate = source["cacheHitRate"];
 	        this.costUsd = source["costUsd"];
+	        this.subagentSessionId = source["subagentSessionId"];
 	    }
 	}
 	export class SessionSummary {
@@ -498,6 +522,7 @@ export namespace model {
 	    startTime: number;
 	    lastTime: number;
 	    requestCount: number;
+	    subagentCount: number;
 	    primaryModel: string;
 	    totalInput: number;
 	    totalOutput: number;
@@ -519,6 +544,7 @@ export namespace model {
 	        this.startTime = source["startTime"];
 	        this.lastTime = source["lastTime"];
 	        this.requestCount = source["requestCount"];
+	        this.subagentCount = source["subagentCount"];
 	        this.primaryModel = source["primaryModel"];
 	        this.totalInput = source["totalInput"];
 	        this.totalOutput = source["totalOutput"];

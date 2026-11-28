@@ -1,0 +1,253 @@
+package app
+
+import (
+	"context"
+	"os"
+	"sync"
+	"sync/atomic"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"TokenPulse/internal/config"
+	"TokenPulse/internal/domain"
+	"TokenPulse/internal/platform/autostart"
+	"TokenPulse/internal/platform/tray"
+	"TokenPulse/internal/pricing"
+	"TokenPulse/internal/store"
+	"TokenPulse/internal/watcher"
+)
+
+// 构建期可通过 -ldflags 注入的开源版本信息。
+var (
+	Version   = "v0.1.0"
+	Commit    = "dev"
+	BuildDate = ""
+)
+
+// Service 负责应用生命周期编排并向前端暴露 Wails RPC 绑定方法。
+type Service struct {
+	ctx         context.Context
+	store       *store.Store
+	watcher     *watcher.Watcher
+	trayMgr     *tray.Manager
+	mu          sync.Mutex
+	alwaysOnTop bool
+	quitting    atomic.Bool
+}
+
+func NewService() *Service {
+	cfg := config.LoadOrDefault()
+	cfg.AutoStart = autostart.IsEnabled()
+
+	st := store.New(cfg)
+	svc := &Service{store: st}
+	svc.watcher = watcher.New(st, func() {
+		if svc.ctx != nil {
+			runtime.EventsEmit(svc.ctx, "tokenpulse:updated")
+		}
+	})
+	return svc
+}
+
+func (s *Service) Startup(ctx context.Context) {
+	s.ctx = ctx
+	_, _ = s.store.ScanAll(false)
+	_ = s.watcher.Start(ctx)
+
+	s.trayMgr = tray.Start(tray.Callbacks{
+		OnShow: func() {
+			if s.ctx != nil {
+				runtime.WindowUnminimise(s.ctx)
+				runtime.WindowShow(s.ctx)
+			}
+		},
+		OnToggleWatch: func() {
+			next := !s.store.IsWatchActive()
+			_, _ = s.ToggleWatch(next)
+		},
+		IsWatching: func() bool {
+			return s.store.IsWatchActive()
+		},
+		OnQuit: func() {
+			s.QuitApp()
+		},
+	})
+}
+
+func (s *Service) BeforeClose(ctx context.Context) bool {
+	if s.quitting.Load() {
+		return false
+	}
+	if s.store.GetConfig().CloseToTray {
+		runtime.WindowHide(ctx)
+		return true
+	}
+	return false
+}
+
+func (s *Service) Shutdown(ctx context.Context) {
+	if s.watcher != nil {
+		s.watcher.Stop()
+	}
+	if s.trayMgr != nil {
+		s.trayMgr.Stop()
+	}
+}
+
+func (s *Service) QuitApp() {
+	s.quitting.Store(true)
+	if s.trayMgr != nil {
+		s.trayMgr.Stop()
+	}
+	if s.ctx != nil {
+		runtime.Quit(s.ctx)
+	}
+}
+
+func (s *Service) GetAppInfo() domain.AppInfo {
+	return domain.AppInfo{
+		Version:   Version,
+		Commit:    Commit,
+		BuildDate: BuildDate,
+		RepoURL:   "https://github.com/Hero2633/TokenPulse",
+	}
+}
+
+func (s *Service) GetDashboardStats(rangeKey string) domain.DashboardStats {
+	return s.store.GetDashboardStats(rangeKey)
+}
+
+func (s *Service) QueryRequests(q domain.RequestQuery) domain.RequestListResult {
+	return s.store.QueryRequests(q)
+}
+
+func (s *Service) GetSessions(rangeKey string) []domain.SessionSummary {
+	return s.store.GetSessions(rangeKey)
+}
+
+func (s *Service) GetRequestByID(id string) *domain.RequestRecord {
+	return s.store.GetRequestByID(id)
+}
+
+func (s *Service) GetConfig() domain.AppConfig {
+	cfg := s.store.GetConfig()
+	cfg.AutoStart = autostart.IsEnabled()
+	return cfg
+}
+
+func (s *Service) SaveConfig(cfg domain.AppConfig) error {
+	if err := autostart.SetEnabled(cfg.AutoStart); err != nil {
+		cfg.AutoStart = autostart.IsEnabled()
+	}
+	if err := s.store.UpdateConfig(cfg); err != nil {
+		return err
+	}
+	if s.watcher != nil {
+		s.watcher.RefreshWatchDirs()
+	}
+	if s.ctx != nil {
+		runtime.EventsEmit(s.ctx, "tokenpulse:updated")
+	}
+	return nil
+}
+
+func (s *Service) SetAutoStart(enabled bool) (bool, error) {
+	if err := autostart.SetEnabled(enabled); err != nil {
+		return autostart.IsEnabled(), err
+	}
+	cfg := s.store.GetConfig()
+	cfg.AutoStart = enabled
+	if err := s.store.UpdateConfig(cfg); err != nil {
+		return enabled, err
+	}
+	return enabled, nil
+}
+
+func (s *Service) SetCloseToTray(enabled bool) (bool, error) {
+	cfg := s.store.GetConfig()
+	cfg.CloseToTray = enabled
+	if err := s.store.UpdateConfig(cfg); err != nil {
+		return cfg.CloseToTray, err
+	}
+	return enabled, nil
+}
+
+func (s *Service) ResetDefaultPricing() (domain.AppConfig, error) {
+	cfg := s.store.GetConfig()
+	cfg.PricingRules = pricing.DefaultRules()
+	cfg.PricingVersion = pricing.CurrentPricingVersion
+	err := s.SaveConfig(cfg)
+	return cfg, err
+}
+
+func (s *Service) ToggleWatch(enabled bool) (bool, error) {
+	if err := s.store.SetWatchActive(enabled); err != nil {
+		return s.store.IsWatchActive(), err
+	}
+	if enabled {
+		_, _ = s.store.ScanAll(false)
+		if s.watcher != nil {
+			s.watcher.RefreshWatchDirs()
+		}
+	}
+	if s.ctx != nil {
+		runtime.EventsEmit(s.ctx, "tokenpulse:updated")
+	}
+	return enabled, nil
+}
+
+func (s *Service) ForceRefresh() error {
+	_, err := s.store.ScanAll(false)
+	if err == nil && s.ctx != nil {
+		runtime.EventsEmit(s.ctx, "tokenpulse:updated")
+	}
+	return err
+}
+
+func (s *Service) SelectBrainDirectory() (string, error) {
+	if s.ctx == nil {
+		return "", nil
+	}
+	current := s.store.GetConfig().AntigravityBrainDir
+	if _, err := os.Stat(current); err != nil {
+		current, _ = os.UserHomeDir()
+	}
+	return runtime.OpenDirectoryDialog(s.ctx, runtime.OpenDialogOptions{
+		Title:            "选择 Antigravity brain 会话日志目录",
+		DefaultDirectory: current,
+	})
+}
+
+func (s *Service) WindowToggleAlwaysOnTop() bool {
+	s.mu.Lock()
+	s.alwaysOnTop = !s.alwaysOnTop
+	next := s.alwaysOnTop
+	s.mu.Unlock()
+	if s.ctx != nil {
+		runtime.WindowSetAlwaysOnTop(s.ctx, next)
+	}
+	return next
+}
+
+func (s *Service) WindowMinimize() {
+	if s.ctx != nil {
+		runtime.WindowMinimise(s.ctx)
+	}
+}
+
+func (s *Service) WindowToggleMaximize() {
+	if s.ctx != nil {
+		runtime.WindowToggleMaximise(s.ctx)
+	}
+}
+
+func (s *Service) WindowClose() {
+	if s.ctx == nil {
+		return
+	}
+	if s.store.GetConfig().CloseToTray {
+		runtime.WindowHide(s.ctx)
+		return
+	}
+	s.QuitApp()
+}

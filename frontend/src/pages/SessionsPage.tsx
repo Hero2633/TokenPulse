@@ -298,7 +298,10 @@ export const SessionsPage = memo(function SessionsPage({
                             </div>
                             <div className="mt-1.5 flex items-center justify-between text-[11.5px] text-[var(--tp-text-secondary)]">
                               <span className="truncate font-mono">{s.primaryModel || '—'}</span>
-                              <span className="tabular-nums shrink-0">{s.requestCount} 步</span>
+                              <span className="tabular-nums shrink-0">
+                                {s.requestCount} 步
+                                {s.subagentCount ? ` · 含${s.subagentCount}子任务` : ''}
+                              </span>
                             </div>
                             <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums">
                               <span className="text-[var(--tp-text-muted)]">

@@ -23,6 +23,7 @@ export interface RequestRecord {
   rawStatus: string;
   sessionId: string;
   sessionTitle: string;
+  subagentSessionId?: string;
   stepIndex: number;
   hasThinking: boolean;
   thinkingChars: number;
@@ -94,6 +95,7 @@ export interface TopSessionItem {
   agent: string;
   primaryModel: string;
   requestCount: number;
+  subagentCount?: number;
   peakContextTokens: number;
   avgCacheHitRate: number;
   totalCostUsd: number;
@@ -167,6 +169,7 @@ export interface SessionStepPoint {
   outputTokens: number;
   cacheHitRate: number;
   costUsd: number;
+  subagentSessionId?: string;
 }
 
 export interface SessionSummary {
@@ -176,6 +179,7 @@ export interface SessionSummary {
   startTime: number;
   lastTime: number;
   requestCount: number;
+  subagentCount?: number;
   primaryModel: string;
   totalInput: number;
   totalOutput: number;

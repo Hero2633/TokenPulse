@@ -8,11 +8,11 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"TokenPulse/internal/parser"
+	"TokenPulse/internal/provider/antigravity"
 	"TokenPulse/internal/store"
 )
 
-// Watcher 结合 fsnotify 文件系统监听与低频轮询兜底，实时捕获 Antigravity 会话日志变更。
+// Watcher 结合 fsnotify 文件系统监听与轻量轮询兜底，实时捕获会话日志及标题变更。
 type Watcher struct {
 	store    *store.Store
 	onChange func()
@@ -23,7 +23,6 @@ type Watcher struct {
 	cancel      context.CancelFunc
 }
 
-// New 创建 Watcher 实例。
 func New(st *store.Store, onChange func()) *Watcher {
 	return &Watcher{
 		store:       st,
@@ -32,7 +31,6 @@ func New(st *store.Store, onChange func()) *Watcher {
 	}
 }
 
-// Start 启动后台只读监听循环（可安全随 ctx 退出）。
 func (w *Watcher) Start(parentCtx context.Context) error {
 	ctx, cancel := context.WithCancel(parentCtx)
 	w.mu.Lock()
@@ -51,7 +49,6 @@ func (w *Watcher) Start(parentCtx context.Context) error {
 	return nil
 }
 
-// Stop 优雅停止后台监听。
 func (w *Watcher) Stop() {
 	w.mu.Lock()
 	if w.cancel != nil {
@@ -64,7 +61,6 @@ func (w *Watcher) Stop() {
 	w.mu.Unlock()
 }
 
-// RefreshWatchDirs 在用户修改监听目录后重新注册 fsnotify 监听路径。
 func (w *Watcher) RefreshWatchDirs() {
 	w.syncWatchDirs()
 }
@@ -83,11 +79,11 @@ func (w *Watcher) syncWatchDirs() {
 	}
 
 	w.addDir(fsw, cfg.AntigravityBrainDir)
-	if annDir := parser.AntigravityAnnotationsDir(cfg.AntigravityBrainDir); annDir != "" {
+	if annDir := antigravity.AnnotationsDir(cfg.AntigravityBrainDir); annDir != "" {
 		w.addDir(fsw, annDir)
 	}
 
-	files, err := parser.DiscoverAntigravityTranscripts(cfg.AntigravityBrainDir)
+	files, err := antigravity.DiscoverTranscripts(cfg.AntigravityBrainDir)
 	if err != nil {
 		return
 	}
@@ -108,11 +104,9 @@ func (w *Watcher) addDir(fsw *fsnotify.Watcher, dir string) {
 }
 
 func (w *Watcher) loop(ctx context.Context) {
-	// 1.2 秒轻量兜底轮询（仅 os.Stat 检查 Size/ModTime），确保 Windows 嵌套目录写入也能秒级自动刷新。
 	fallbackTicker := time.NewTicker(1200 * time.Millisecond)
 	defer fallbackTicker.Stop()
 
-	// 防抖定时器，避免单次批量写入触发高频重复刷新。
 	var debounceTimer *time.Timer
 	var debounceCh <-chan time.Time
 
@@ -145,7 +139,6 @@ func (w *Watcher) loop(ctx context.Context) {
 				debounceTimer.Stop()
 			}
 			return
-
 		case <-eventsCh:
 			if !w.store.IsWatchActive() {
 				continue
@@ -155,14 +148,10 @@ func (w *Watcher) loop(ctx context.Context) {
 			}
 			debounceTimer = time.NewTimer(150 * time.Millisecond)
 			debounceCh = debounceTimer.C
-
 		case <-errsCh:
-			// 忽略瞬时文件系统监听告警，由兜底轮询继续保障可用性
-
 		case <-debounceCh:
 			debounceCh = nil
 			triggerScan()
-
 		case <-fallbackTicker.C:
 			triggerScan()
 		}

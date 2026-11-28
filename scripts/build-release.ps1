@@ -7,6 +7,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# 本地打包前若旧版 TokenPulse.exe 仍在运行（含托盘驻留），先关闭以释放文件锁
+$running = Get-Process -Name "TokenPulse" -ErrorAction SilentlyContinue
+if ($running) {
+  Write-Output "Stopping running TokenPulse.exe (PID=$($running.Id -join ',')) ..."
+  $running | Stop-Process -Force
+  Start-Sleep -Milliseconds 400
+}
+
 $commit = (git rev-parse --short HEAD 2>$null)
 if (-not $commit) { $commit = "dev" }
 $buildDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
@@ -21,6 +29,14 @@ if (-not (Test-Path $wailsExe)) {
 
 Write-Output "Building TokenPulse $Version ($commit) ..."
 & $wailsExe build -clean -ldflags $ldflags
+if ($LASTEXITCODE -ne 0) {
+  throw "wails build failed with exit code $LASTEXITCODE"
+}
+
+$exePath = Join-Path $root "packaging\bin\TokenPulse.exe"
+if (-not (Test-Path $exePath)) {
+  throw "Expected binary not found at $exePath"
+}
 
 $distDir = Join-Path $root "dist"
 if (Test-Path $distDir) { Remove-Item $distDir -Recurse -Force }
@@ -29,7 +45,7 @@ New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 $stageDir = Join-Path $distDir "TokenPulse-$Version-windows-amd64"
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
-Copy-Item (Join-Path $root "packaging\bin\TokenPulse.exe") (Join-Path $stageDir "TokenPulse.exe")
+Copy-Item $exePath (Join-Path $stageDir "TokenPulse.exe")
 Copy-Item (Join-Path $root "README.md") (Join-Path $stageDir "README.md")
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $stageDir "LICENSE")
 Copy-Item (Join-Path $root "CHANGELOG.md") (Join-Path $stageDir "CHANGELOG.md")
@@ -43,7 +59,6 @@ $fileName = Split-Path -Leaf $zipPath
 "$hash  $fileName" | Set-Content -Path (Join-Path $distDir "SHA256SUMS.txt") -Encoding UTF8
 
 if (-not $SkipIconCacheRefresh) {
-  # 通知 Windows Shell 刷新资源管理器文件图标缓存
   $code = @'
 using System;
 using System.Runtime.InteropServices;

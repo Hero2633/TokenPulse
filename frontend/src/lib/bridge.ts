@@ -1,5 +1,6 @@
 import type {
   AppConfig,
+  AppInfo,
   DashboardStats,
   RangeKey,
   RequestListResult,
@@ -9,6 +10,7 @@ import type {
 } from '../types/api';
 
 interface BackendService {
+  GetAppInfo(): Promise<AppInfo>;
   GetDashboardStats(rangeKey: string): Promise<DashboardStats>;
   QueryRequests(q: RequestQuery): Promise<RequestListResult>;
   GetSessions(rangeKey: string): Promise<SessionSummary[]>;
@@ -54,6 +56,12 @@ function getApp(): BackendService | undefined {
 }
 
 export const isWailsEnv = () => Boolean(getApp());
+
+export async function getAppInfo(): Promise<AppInfo | null> {
+  const app = getApp();
+  if (!app) return null;
+  return app.GetAppInfo();
+}
 
 export async function getDashboardStats(rangeKey: RangeKey): Promise<DashboardStats> {
   const app = getApp();

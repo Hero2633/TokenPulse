@@ -54,6 +54,13 @@ export interface AppConfig {
   autoStart: boolean;
 }
 
+export interface AppInfo {
+  version: string;
+  commit: string;
+  buildDate: string;
+  repoUrl: string;
+}
+
 export interface SparkPoint {
   label: string;
   value: number;

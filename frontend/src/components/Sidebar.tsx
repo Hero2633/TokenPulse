@@ -17,6 +17,7 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   totalRequests: number;
   watchActive: boolean;
+  appVersion?: string;
 }
 
 const navItems: Array<{
@@ -38,6 +39,7 @@ export const Sidebar = memo(function Sidebar({
   onToggleCollapse,
   totalRequests,
   watchActive,
+  appVersion,
 }: SidebarProps) {
   return (
     <aside
@@ -124,7 +126,7 @@ export const Sidebar = memo(function Sidebar({
           />
           {!collapsed && <span>{watchActive ? '实时监听中' : '监听已暂停'}</span>}
         </div>
-        {!collapsed && <span className="font-mono text-[10.5px]">v0.1</span>}
+        {!collapsed && <span className="font-mono text-[10.5px]">{appVersion || 'v0.2.0'}</span>}
       </div>
     </aside>
   );

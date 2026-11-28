@@ -3,6 +3,7 @@ import { Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
 import {
   forceRefresh,
+  getAppInfo,
   getConfig,
   getDashboardStats,
   onDataUpdated,
@@ -67,10 +68,14 @@ export function App() {
   const [rangeKey, setRangeKey] = useState<RangeKey>('all');
   const [stats, setStats] = useState<DashboardStats>(emptyStats);
   const [config, setConfig] = useState<AppConfig | null>(null);
+  const [appVersion, setAppVersion] = useState<string>('v0.2.0');
   const [darkMode, setDarkMode] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
+    void getAppInfo().then((info) => {
+      if (info?.version) setAppVersion(info.version);
+    });
     void getConfig().then((cfg) => {
       if (cfg) {
         setConfig(cfg);
@@ -147,6 +152,7 @@ export function App() {
         onToggleCollapse={handleToggleCollapse}
         totalRequests={stats.totalRequests}
         watchActive={stats.watchActive}
+        appVersion={appVersion}
       />
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">

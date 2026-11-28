@@ -109,7 +109,9 @@ export function RequestDrawer({ record, onClose }: RequestDrawerProps) {
               <MetricBox label="新增输入" value={formatTokensExact(record.inputTokens)} />
               <MetricBox label="输出 Token" value={formatTokensExact(record.outputTokens)} />
               <MetricBox label="缓存读取" value={formatTokensExact(record.cacheRead)} accent />
-              <MetricBox label="缓存写入" value={formatTokensExact(record.cacheWrite)} />
+              {record.cacheWrite > 0 && (
+                <MetricBox label="缓存写入" value={formatTokensExact(record.cacheWrite)} />
+              )}
               <MetricBox label="上下文总量" value={formatTokensExact(totalInput)} />
               <MetricBox label="参考费用" value={formatCost(record.costUsd)} green />
             </div>

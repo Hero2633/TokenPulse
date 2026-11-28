@@ -17,7 +17,7 @@ export const ALL_REQUEST_COLUMNS: ColumnDef[] = [
   { key: 'effort', label: '推理强度', defaultVisible: true },
   { key: 'input', label: '输入', defaultVisible: true },
   { key: 'output', label: '输出', defaultVisible: true },
-  { key: 'cacheWrite', label: '缓存写入', defaultVisible: true },
+  { key: 'cacheWrite', label: '缓存写入', defaultVisible: false },
   { key: 'cacheRead', label: '缓存读取', defaultVisible: true },
   { key: 'cacheHitRate', label: '缓存命中率', defaultVisible: true },
   { key: 'cost', label: '费用', defaultVisible: true },

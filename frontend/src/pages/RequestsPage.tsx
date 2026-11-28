@@ -56,7 +56,7 @@ export const RequestsPage = memo(function RequestsPage({
   });
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(() => {
     try {
-      const saved = localStorage.getItem('tokenpulse.columns.v1');
+      const saved = localStorage.getItem('tokenpulse.columns.v2');
       if (saved) return { ...getDefaultVisibleColumns(), ...JSON.parse(saved) };
     } catch {
       // ignore
@@ -84,7 +84,7 @@ export const RequestsPage = memo(function RequestsPage({
   const handleColsChange = (next: Record<string, boolean>) => {
     setVisibleCols(next);
     try {
-      localStorage.setItem('tokenpulse.columns.v1', JSON.stringify(next));
+      localStorage.setItem('tokenpulse.columns.v2', JSON.stringify(next));
     } catch {
       // ignore
     }

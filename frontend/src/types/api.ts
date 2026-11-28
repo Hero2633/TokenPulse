@@ -116,6 +116,15 @@ export interface TopSessionItem {
   totalCostUsd: number;
 }
 
+export interface RollingSlot {
+  label: string;
+  endLabel: string;
+  requests: number;
+  totalTokens: number;
+  netTokens: number;
+  costUsd: number;
+}
+
 export interface RollingWindowStats {
   windowHours: number;
   requests: number;
@@ -123,10 +132,18 @@ export interface RollingWindowStats {
   inputTokens: number;
   outputTokens: number;
   cacheRead: number;
+  cacheWrite: number;
+  cacheHitRate: number;
   costUsd: number;
+  savedCostUsd: number;
   tokensPerMin: number;
   netTokensPerMin: number;
   elapsedMinutes: number;
+  activeSessions: number;
+  lastRequestUnix: number;
+  peakSlotTokens: number;
+  topModel: string;
+  buckets: RollingSlot[];
 }
 
 export interface DataSourceStatus {

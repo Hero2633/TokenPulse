@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Clock,
   Coins,
-  Flame,
   Layers,
   Moon,
   Pause,
@@ -14,6 +13,7 @@ import {
 import { memo, useMemo, useState } from 'react';
 import { AgentIcon } from '../components/AgentIcon';
 import { OverviewTrendChart } from '../components/OverviewTrendChart';
+import { RollingWindowCard } from '../components/RollingWindowCard';
 import { TokenSplitDonut } from '../components/TokenSplitDonut';
 import {
   formatCost,
@@ -392,47 +392,7 @@ export const DashboardPage = memo(function DashboardPage({
             />
           </div>
 
-          {/* 近 5 小时滚动配额窗口消耗（展示净消耗速率与透明口径说明） */}
-          <div
-            className="bento-card p-4 flex-1 flex flex-col justify-between gap-2.5"
-            title={
-              stats.rolling5h.elapsedMinutes >= 1
-                ? `净耗速率 = (新增输入 + 输出) ÷ 活跃时长 ${Math.round(stats.rolling5h.elapsedMinutes)} min；含缓存读取总吞吐速率为 ${formatTokensCompact(stats.rolling5h.tokensPerMin)} tok/min`
-                : '统计最近 5 小时滚动窗口内的累计消耗与净耗速率'
-            }
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] inline-flex items-center gap-1.5">
-                <Flame className="w-4 h-4 text-amber-500" />
-                近 {stats.rolling5h.windowHours || 5} 小时滚动窗口
-              </span>
-              <span className="text-[12px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {formatCost(stats.rolling5h.costUsd)}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 tabular-nums">
-              <div className="rounded-xl px-2.5 py-2 bg-[var(--tp-surface-subtle)]">
-                <div className="text-[10.5px] text-[var(--tp-text-muted)]">窗口吞吐</div>
-                <div className="mt-0.5 text-[14px] font-bold text-[var(--tp-text-primary)]">
-                  {formatTokensCompact(stats.rolling5h.totalTokens)}
-                </div>
-              </div>
-              <div className="rounded-xl px-2.5 py-2 bg-[var(--tp-surface-subtle)]">
-                <div className="text-[10.5px] text-[var(--tp-text-muted)]">请求次数</div>
-                <div className="mt-0.5 text-[14px] font-bold text-[var(--tp-text-primary)]">
-                  {stats.rolling5h.requests}
-                </div>
-              </div>
-              <div className="rounded-xl px-2.5 py-2 bg-[var(--tp-surface-subtle)]">
-                <div className="text-[10.5px] text-[var(--tp-text-muted)]">净耗速率</div>
-                <div className="mt-0.5 text-[13.5px] font-bold text-[var(--tp-accent)]">
-                  {stats.rolling5h.netTokensPerMin > 0
-                    ? `${formatTokensCompact(stats.rolling5h.netTokensPerMin)} tok/min`
-                    : '—'}
-                </div>
-              </div>
-            </div>
-          </div>
+          <RollingWindowCard stats={stats.rolling5h} />
         </div>
       </div>
 

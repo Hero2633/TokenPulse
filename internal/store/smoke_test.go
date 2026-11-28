@@ -4,11 +4,37 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"TokenPulse/internal/config"
 	"TokenPulse/internal/domain"
 	"TokenPulse/internal/pricing"
 )
+
+func TestBuildRollingWindowBuckets(t *testing.T) {
+	now := time.Now()
+	recs := []domain.RequestRecord{
+		{Timestamp: now.Add(-6 * time.Hour).UnixMilli(), Agent: "A", SessionID: "old", SentModel: "m-old", InputTokens: 999, CostUSD: 9},
+		{Timestamp: now.Add(-2 * time.Hour).UnixMilli(), Agent: "A", SessionID: "s1", SentModel: "m1", InputTokens: 100, OutputTokens: 20, CacheRead: 300, CostUSD: 1, SavedCostUSD: 0.5},
+		{Timestamp: now.Add(-10 * time.Minute).UnixMilli(), Agent: "B", SessionID: "s2", SentModel: "m2", InputTokens: 200, OutputTokens: 40, CacheRead: 600, CostUSD: 3, SavedCostUSD: 1},
+	}
+	w := buildRollingWindow(recs, 5)
+	if len(w.Buckets) != 20 || w.Requests != 2 || w.ActiveSessions != 2 {
+		t.Fatalf("unexpected window: buckets=%d req=%d sess=%d", len(w.Buckets), w.Requests, w.ActiveSessions)
+	}
+	if w.CacheHitRate <= 0 || w.SavedCostUSD != 1.5 || w.TopModel != "m2" || w.PeakSlotTokens <= 0 {
+		t.Fatalf("unexpected aggregates: %+v", w)
+	}
+	var reqSum int
+	var tokSum int64
+	for _, b := range w.Buckets {
+		reqSum += b.Requests
+		tokSum += b.TotalTokens
+	}
+	if reqSum != w.Requests || tokSum != w.TotalTokens {
+		t.Fatalf("bucket sums mismatch: req %d/%d tok %d/%d", reqSum, w.Requests, tokSum, w.TotalTokens)
+	}
+}
 
 func TestSmokeRealLocalMultiProviderScan(t *testing.T) {
 	cfg := config.LoadOrDefault()

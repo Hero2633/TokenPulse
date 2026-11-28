@@ -125,17 +125,35 @@ type TopSessionItem struct {
 	TotalCostUSD      float64 `json:"totalCostUsd"`
 }
 
+// RollingSlot 表示滚动窗口内一个 15 分钟分桶。
+type RollingSlot struct {
+	Label       string  `json:"label"`
+	EndLabel    string  `json:"endLabel"`
+	Requests    int     `json:"requests"`
+	TotalTokens int64   `json:"totalTokens"`
+	NetTokens   int64   `json:"netTokens"`
+	CostUSD     float64 `json:"costUsd"`
+}
+
 type RollingWindowStats struct {
-	WindowHours     int     `json:"windowHours"`
-	Requests        int     `json:"requests"`
-	TotalTokens     int64   `json:"totalTokens"`
-	InputTokens     int64   `json:"inputTokens"`
-	OutputTokens    int64   `json:"outputTokens"`
-	CacheRead       int64   `json:"cacheRead"`
-	CostUSD         float64 `json:"costUsd"`
-	TokensPerMin    float64 `json:"tokensPerMin"`
-	NetTokensPerMin float64 `json:"netTokensPerMin"`
-	ElapsedMinutes  float64 `json:"elapsedMinutes"`
+	WindowHours     int           `json:"windowHours"`
+	Requests        int           `json:"requests"`
+	TotalTokens     int64         `json:"totalTokens"`
+	InputTokens     int64         `json:"inputTokens"`
+	OutputTokens    int64         `json:"outputTokens"`
+	CacheRead       int64         `json:"cacheRead"`
+	CacheWrite      int64         `json:"cacheWrite"`
+	CacheHitRate    float64       `json:"cacheHitRate"`
+	CostUSD         float64       `json:"costUsd"`
+	SavedCostUSD    float64       `json:"savedCostUsd"`
+	TokensPerMin    float64       `json:"tokensPerMin"`
+	NetTokensPerMin float64       `json:"netTokensPerMin"`
+	ElapsedMinutes  float64       `json:"elapsedMinutes"`
+	ActiveSessions  int           `json:"activeSessions"`
+	LastRequestUnix int64         `json:"lastRequestUnix"`
+	PeakSlotTokens  int64         `json:"peakSlotTokens"`
+	TopModel        string        `json:"topModel"`
+	Buckets         []RollingSlot `json:"buckets"`
 }
 
 type DataSourceStatus struct {

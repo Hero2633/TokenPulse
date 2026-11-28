@@ -276,6 +276,28 @@ export namespace domain {
 	        this.totalCostUsd = source["totalCostUsd"];
 	    }
 	}
+	export class RollingSlot {
+	    label: string;
+	    endLabel: string;
+	    requests: number;
+	    totalTokens: number;
+	    netTokens: number;
+	    costUsd: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RollingSlot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.endLabel = source["endLabel"];
+	        this.requests = source["requests"];
+	        this.totalTokens = source["totalTokens"];
+	        this.netTokens = source["netTokens"];
+	        this.costUsd = source["costUsd"];
+	    }
+	}
 	export class RollingWindowStats {
 	    windowHours: number;
 	    requests: number;
@@ -283,10 +305,18 @@ export namespace domain {
 	    inputTokens: number;
 	    outputTokens: number;
 	    cacheRead: number;
+	    cacheWrite: number;
+	    cacheHitRate: number;
 	    costUsd: number;
+	    savedCostUsd: number;
 	    tokensPerMin: number;
 	    netTokensPerMin: number;
 	    elapsedMinutes: number;
+	    activeSessions: number;
+	    lastRequestUnix: number;
+	    peakSlotTokens: number;
+	    topModel: string;
+	    buckets: RollingSlot[];
 	
 	    static createFrom(source: any = {}) {
 	        return new RollingWindowStats(source);
@@ -300,11 +330,37 @@ export namespace domain {
 	        this.inputTokens = source["inputTokens"];
 	        this.outputTokens = source["outputTokens"];
 	        this.cacheRead = source["cacheRead"];
+	        this.cacheWrite = source["cacheWrite"];
+	        this.cacheHitRate = source["cacheHitRate"];
 	        this.costUsd = source["costUsd"];
+	        this.savedCostUsd = source["savedCostUsd"];
 	        this.tokensPerMin = source["tokensPerMin"];
 	        this.netTokensPerMin = source["netTokensPerMin"];
 	        this.elapsedMinutes = source["elapsedMinutes"];
+	        this.activeSessions = source["activeSessions"];
+	        this.lastRequestUnix = source["lastRequestUnix"];
+	        this.peakSlotTokens = source["peakSlotTokens"];
+	        this.topModel = source["topModel"];
+	        this.buckets = this.convertValues(source["buckets"], RollingSlot);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class TimeBucket {
 	    key: string;
@@ -505,6 +561,7 @@ export namespace domain {
 	        this.offset = source["offset"];
 	    }
 	}
+	
 	
 	
 	export class SessionStepPoint {

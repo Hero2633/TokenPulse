@@ -982,23 +982,97 @@ func addRecordToBucket(b *domain.TimeBucket, r domain.RequestRecord) {
 }
 
 func buildRollingWindow(allRecs []domain.RequestRecord, hours int) domain.RollingWindowStats {
-	cutoff := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
+	start := time.Now().Add(-time.Duration(hours) * time.Hour)
+	cutoff := start.UnixMilli()
 	win := domain.RollingWindowStats{WindowHours: hours}
-	var earliest int64
+
+	// 每 15 分钟一个分桶，预先初始化保证无数据时也返回完整长度
+	const slotMs = int64(15 * 60 * 1000)
+	slotCount := hours * 4
+	if slotCount < 1 {
+		slotCount = 1
+	}
+	win.Buckets = make([]domain.RollingSlot, slotCount)
+	for i := range win.Buckets {
+		bs := time.UnixMilli(cutoff + int64(i)*slotMs).Local()
+		be := time.UnixMilli(cutoff + int64(i+1)*slotMs).Local()
+		win.Buckets[i].Label = bs.Format("15:04")
+		win.Buckets[i].EndLabel = be.Format("15:04")
+	}
+
+	var earliest, latest int64
 	var netTokens int64
+	sessionSet := make(map[string]struct{})
+	type modelAgg struct {
+		cost   float64
+		tokens int64
+	}
+	modelStats := make(map[string]*modelAgg)
 	for _, r := range allRecs {
 		if r.Timestamp < cutoff {
 			continue
 		}
+		recTotal := r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
+		recNet := r.InputTokens + r.OutputTokens + r.CacheWrite
 		win.Requests++
 		win.InputTokens += r.InputTokens
 		win.OutputTokens += r.OutputTokens
 		win.CacheRead += r.CacheRead
-		win.TotalTokens += r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
-		netTokens += r.InputTokens + r.OutputTokens + r.CacheWrite
+		win.CacheWrite += r.CacheWrite
+		win.TotalTokens += recTotal
+		netTokens += recNet
 		win.CostUSD += r.CostUSD
+		win.SavedCostUSD += r.SavedCostUSD
+		sessionSet[r.Agent+"::"+r.SessionID] = struct{}{}
 		if earliest == 0 || r.Timestamp < earliest {
 			earliest = r.Timestamp
+		}
+		if r.Timestamp > latest {
+			latest = r.Timestamp
+		}
+
+		mKey := r.SentModel
+		if mKey == "" {
+			mKey = r.ActualModel
+		}
+		if mKey != "" {
+			ma := modelStats[mKey]
+			if ma == nil {
+				ma = &modelAgg{}
+				modelStats[mKey] = ma
+			}
+			ma.cost += r.CostUSD
+			ma.tokens += recTotal
+		}
+
+		idx := int((r.Timestamp - cutoff) / slotMs)
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= slotCount {
+			idx = slotCount - 1
+		}
+		b := &win.Buckets[idx]
+		b.Requests++
+		b.TotalTokens += recTotal
+		b.NetTokens += recNet
+		b.CostUSD += r.CostUSD
+	}
+	win.ActiveSessions = len(sessionSet)
+	win.LastRequestUnix = latest
+	if totalIn := win.InputTokens + win.CacheRead + win.CacheWrite; totalIn > 0 {
+		win.CacheHitRate = float64(win.CacheRead) / float64(totalIn) * 100.0
+	}
+	for _, b := range win.Buckets {
+		if b.TotalTokens > win.PeakSlotTokens {
+			win.PeakSlotTokens = b.TotalTokens
+		}
+	}
+	var topCost float64
+	var topTokens int64
+	for m, ma := range modelStats {
+		if win.TopModel == "" || ma.cost > topCost || (ma.cost == topCost && ma.tokens > topTokens) {
+			win.TopModel, topCost, topTokens = m, ma.cost, ma.tokens
 		}
 	}
 	if earliest > 0 {

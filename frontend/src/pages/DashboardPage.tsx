@@ -11,7 +11,7 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { AgentIcon } from '../components/AgentIcon';
 import { OverviewTrendChart } from '../components/OverviewTrendChart';
 import { TokenSplitDonut } from '../components/TokenSplitDonut';
@@ -47,6 +47,7 @@ const rangeOptions: Array<{ key: RangeKey; label: string }> = [
 
 const modelColors = ['#007AFF', '#6366F1', '#10B981', '#0EA5E9', '#F59E0B'];
 const knownAgentOrder = ['Antigravity', 'Codex', 'Claude Code'];
+type HomeModelSort = 'cost' | 'tokens' | 'requests';
 
 /**
  * 首页总览（支持按全部或单个 Agent 独立切换观测）：
@@ -67,7 +68,18 @@ export const DashboardPage = memo(function DashboardPage({
   onNavigate,
   onOpenSession,
 }: DashboardPageProps) {
+  const [modelSort, setModelSort] = useState<HomeModelSort>('cost');
   const hitStyle = getCacheHitStyle(stats.avgCacheHitRate);
+
+  const rankedModels = useMemo(() => {
+    const list = [...stats.modelDistributions];
+    list.sort((a, b) => {
+      if (modelSort === 'tokens') return b.totalTokens - a.totalTokens;
+      if (modelSort === 'requests') return b.requests - a.requests;
+      return b.costUsd - a.costUsd;
+    });
+    return list.slice(0, 5);
+  }, [stats.modelDistributions, modelSort]);
   const budgetPct =
     stats.dailyBudgetUsd > 0
       ? Math.min(100, (stats.totalCostUsd / stats.dailyBudgetUsd) * 100)
@@ -487,43 +499,79 @@ export const DashboardPage = memo(function DashboardPage({
         {/* 右 5 列：模型消耗排行 & Agent 工具分布 */}
         <div className="bento-card col-span-12 lg:col-span-5 p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[14px] font-semibold text-[var(--tp-text-primary)]">
                 模型消耗排行
               </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('pricing')}
-                className="text-[12px] font-medium text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)] inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                定价表 <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center bg-[var(--tp-surface-subtle)] p-0.5 rounded-lg text-[11px]">
+                  {(
+                    [
+                      { id: 'cost', label: '费用' },
+                      { id: 'tokens', label: 'Token' },
+                      { id: 'requests', label: '次数' },
+                    ] as Array<{ id: HomeModelSort; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setModelSort(opt.id)}
+                      className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                        modelSort === opt.id
+                          ? 'bg-[var(--tp-card-bg)] text-[var(--tp-text-primary)]'
+                          : 'text-[var(--tp-text-muted)] hover:text-[var(--tp-text-primary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('models')}
+                  className="text-[12px] font-medium text-[var(--tp-accent)] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                >
+                  完整排行 <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3">
-              {stats.modelDistributions.slice(0, 4).map((m, idx) => (
-                <div key={m.model} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[12.5px]">
-                    <span className="font-mono font-medium text-[var(--tp-text-primary)] truncate pr-2">
-                      {m.model}
-                    </span>
-                    <span className="text-[12px] text-[var(--tp-text-secondary)] tabular-nums shrink-0">
-                      {formatCost(m.costUsd)} · {m.requests}次
-                    </span>
+              {rankedModels.map((m, idx) => {
+                const pct =
+                  modelSort === 'tokens'
+                    ? m.sharePercent
+                    : modelSort === 'requests'
+                      ? m.requestSharePercent
+                      : m.costSharePercent;
+                return (
+                  <div key={m.model} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[12.5px]">
+                      <span className="font-mono font-medium text-[var(--tp-text-primary)] truncate pr-2">
+                        {m.model}
+                      </span>
+                      <span className="text-[12px] text-[var(--tp-text-secondary)] tabular-nums shrink-0">
+                        {modelSort === 'tokens'
+                          ? `${formatTokensCompact(m.totalTokens)} · ${m.requests}次`
+                          : modelSort === 'requests'
+                            ? `${m.requests}次 · ${formatCost(m.costUsd)}`
+                            : `${formatCost(m.costUsd)} · ${m.requests}次`}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--tp-surface-subtle)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-[width] duration-200"
+                        style={{
+                          width: `${Math.max(4, pct)}%`,
+                          backgroundColor: modelColors[idx % modelColors.length],
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2 rounded-full bg-[var(--tp-surface-subtle)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.max(4, m.sharePercent)}%`,
-                        backgroundColor: modelColors[idx % modelColors.length],
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
 
-              {stats.modelDistributions.length === 0 && (
+              {rankedModels.length === 0 && (
                 <div className="py-6 text-center text-[12.5px] text-[var(--tp-text-muted)]">
                   暂无模型统计
                 </div>

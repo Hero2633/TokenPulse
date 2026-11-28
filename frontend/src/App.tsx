@@ -11,6 +11,7 @@ import {
   toggleWatch,
 } from './lib/bridge';
 import { DashboardPage } from './pages/DashboardPage';
+import { ModelsPage } from './pages/ModelsPage';
 import { PricingPage } from './pages/PricingPage';
 import { RequestsPage } from './pages/RequestsPage';
 import { SessionsPage } from './pages/SessionsPage';
@@ -67,6 +68,7 @@ const emptyStats: DashboardStats = {
 export function App() {
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
   const [focusSessionId, setFocusSessionId] = useState<string>('');
+  const [focusModel, setFocusModel] = useState<string>('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [rangeKey, setRangeKey] = useState<RangeKey>('all');
@@ -145,6 +147,18 @@ export function App() {
     setActivePage('sessions');
   }, []);
 
+  const handleOpenModelRequests = useCallback((model: string) => {
+    setFocusModel(model);
+    setActivePage('requests');
+  }, []);
+
+  const handleSelectNavPage = useCallback((page: NavPage) => {
+    if (page === 'requests') {
+      setFocusModel('');
+    }
+    setActivePage(page);
+  }, []);
+
   return (
     <div
       style={{ backgroundColor: 'var(--tp-canvas-bg)' }}
@@ -152,7 +166,7 @@ export function App() {
     >
       <Sidebar
         activePage={activePage}
-        onSelectPage={setActivePage}
+        onSelectPage={handleSelectNavPage}
         collapsed={sidebarCollapsed}
         onToggleCollapse={handleToggleCollapse}
         totalRequests={stats.allRequestsCount || stats.totalRequests}
@@ -187,6 +201,7 @@ export function App() {
               onRangeChange={setRangeKey}
               refreshTick={refreshTick}
               watchActive={stats.watchActive}
+              initialModel={focusModel}
             />
           )}
           {activePage === 'sessions' && (
@@ -194,6 +209,16 @@ export function App() {
               rangeKey={rangeKey}
               refreshTick={refreshTick}
               initialSessionId={focusSessionId}
+            />
+          )}
+          {activePage === 'models' && (
+            <ModelsPage
+              stats={stats}
+              rangeKey={rangeKey}
+              onRangeChange={setRangeKey}
+              selectedAgent={selectedAgent}
+              onSelectAgent={setSelectedAgent}
+              onOpenModelRequests={handleOpenModelRequests}
             />
           )}
           {activePage === 'pricing' && (

@@ -76,14 +76,20 @@ type SparkPoint struct {
 }
 
 type ModelBreakdown struct {
-	Model        string  `json:"model"`
-	Requests     int     `json:"requests"`
-	InputTokens  int64   `json:"inputTokens"`
-	OutputTokens int64   `json:"outputTokens"`
-	CacheRead    int64   `json:"cacheRead"`
-	TotalTokens  int64   `json:"totalTokens"`
-	CostUSD      float64 `json:"costUsd"`
-	SharePercent float64 `json:"sharePercent"`
+	Model               string   `json:"model"`
+	Agents              []string `json:"agents"`
+	Requests            int      `json:"requests"`
+	InputTokens         int64    `json:"inputTokens"`
+	OutputTokens        int64    `json:"outputTokens"`
+	CacheRead           int64    `json:"cacheRead"`
+	CacheWrite          int64    `json:"cacheWrite"`
+	TotalTokens         int64    `json:"totalTokens"`
+	CacheHitRate        float64  `json:"cacheHitRate"`
+	CostUSD             float64  `json:"costUsd"`
+	SavedCostUSD        float64  `json:"savedCostUsd"`
+	SharePercent        float64  `json:"sharePercent"`
+	CostSharePercent    float64  `json:"costSharePercent"`
+	RequestSharePercent float64  `json:"requestSharePercent"`
 }
 
 type TimeBucket struct {

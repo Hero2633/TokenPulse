@@ -25,6 +25,7 @@ interface RequestsPageProps {
   onRangeChange: (r: RangeKey) => void;
   refreshTick: number;
   watchActive: boolean;
+  initialModel?: string;
 }
 
 const PAGE_SIZE = 50;
@@ -41,11 +42,12 @@ export const RequestsPage = memo(function RequestsPage({
   onRangeChange,
   refreshTick,
   watchActive,
+  initialModel,
 }: RequestsPageProps) {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedAgent, setSelectedAgent] = useState('');
-  const [selectedModel, setSelectedModel] = useState('');
+  const [selectedModel, setSelectedModel] = useState(initialModel || '');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<RequestListResult>({
     items: [],
@@ -76,6 +78,13 @@ export const RequestsPage = memo(function RequestsPage({
     }, 150);
     return () => window.clearTimeout(id);
   }, [searchInput]);
+
+  useEffect(() => {
+    if (initialModel !== undefined) {
+      setSelectedModel(initialModel);
+      setPage(0);
+    }
+  }, [initialModel]);
 
   useEffect(() => {
     setPage(0);
@@ -144,11 +153,14 @@ export const RequestsPage = memo(function RequestsPage({
     const opts: SelectOption[] = [
       { value: '', label: `全部模型 (${result.models.length})` },
     ];
+    if (selectedModel && !result.models.includes(selectedModel)) {
+      opts.push({ value: selectedModel, label: `${selectedModel}（系列）` });
+    }
     for (const m of result.models) {
       opts.push({ value: m, label: m });
     }
     return opts;
-  }, [result.models]);
+  }, [result.models, selectedModel]);
 
   const show = (k: string) => Boolean(visibleCols[k]);
   const totalPages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));

@@ -563,6 +563,7 @@ func (s *Store) GetDashboardStats(rangeKey string, agent string) domain.Dashboar
 
 	sessionSet := make(map[string]struct{})
 	modelMap := make(map[string]*domain.ModelBreakdown)
+	modelAgents := make(map[string]map[string]struct{})
 	recentModelsSeen := make(map[string]struct{})
 	var speedSum float64
 	var speedCount int
@@ -608,14 +609,20 @@ func (s *Store) GetDashboardStats(rangeKey string, agent string) domain.Dashboar
 		if !ok {
 			mb = &domain.ModelBreakdown{Model: mKey}
 			modelMap[mKey] = mb
+			modelAgents[mKey] = make(map[string]struct{})
 		}
 		recTotal := r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
 		mb.Requests++
 		mb.InputTokens += r.InputTokens
 		mb.OutputTokens += r.OutputTokens
 		mb.CacheRead += r.CacheRead
+		mb.CacheWrite += r.CacheWrite
 		mb.TotalTokens += recTotal
 		mb.CostUSD += r.CostUSD
+		mb.SavedCostUSD += r.SavedCostUSD
+		if r.Agent != "" {
+			modelAgents[mKey][r.Agent] = struct{}{}
+		}
 
 		if _, seen := recentModelsSeen[r.ActualModel]; !seen && r.ActualModel != "" {
 			recentModelsSeen[r.ActualModel] = struct{}{}
@@ -646,10 +653,26 @@ func (s *Store) GetDashboardStats(rangeKey string, agent string) domain.Dashboar
 		}
 	}
 
-	for _, mb := range modelMap {
+	for mKey, mb := range modelMap {
+		if totalIn := mb.InputTokens + mb.CacheRead + mb.CacheWrite; totalIn > 0 {
+			mb.CacheHitRate = float64(mb.CacheRead) / float64(totalIn) * 100.0
+		}
 		if stats.TotalTokens > 0 {
 			mb.SharePercent = float64(mb.TotalTokens) / float64(stats.TotalTokens) * 100.0
 		}
+		if stats.TotalCostUSD > 0 {
+			mb.CostSharePercent = mb.CostUSD / stats.TotalCostUSD * 100.0
+		}
+		if stats.TotalRequests > 0 {
+			mb.RequestSharePercent = float64(mb.Requests) / float64(stats.TotalRequests) * 100.0
+		}
+		agSet := modelAgents[mKey]
+		agents := make([]string, 0, len(agSet))
+		for ag := range agSet {
+			agents = append(agents, ag)
+		}
+		sort.Strings(agents)
+		mb.Agents = agents
 		stats.ModelDistributions = append(stats.ModelDistributions, *mb)
 	}
 	sort.Slice(stats.ModelDistributions, func(i, j int) bool {

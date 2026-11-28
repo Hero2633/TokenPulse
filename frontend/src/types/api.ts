@@ -68,13 +68,19 @@ export interface SparkPoint {
 
 export interface ModelBreakdown {
   model: string;
+  agents: string[];
   requests: number;
   inputTokens: number;
   outputTokens: number;
   cacheRead: number;
+  cacheWrite: number;
   totalTokens: number;
+  cacheHitRate: number;
   costUsd: number;
+  savedCostUsd: number;
   sharePercent: number;
+  costSharePercent: number;
+  requestSharePercent: number;
 }
 
 export interface TimeBucket {
@@ -221,4 +227,4 @@ export interface RequestListResult {
 }
 
 export type RangeKey = 'today' | '7d' | '30d' | 'all';
-export type NavPage = 'dashboard' | 'requests' | 'sessions' | 'pricing' | 'sources';
+export type NavPage = 'dashboard' | 'requests' | 'sessions' | 'models' | 'pricing' | 'sources';

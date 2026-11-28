@@ -107,4 +107,12 @@ func TestDashboardAgentFilterAndCodexSubagentMerge(t *testing.T) {
 	if len(codexStats.TopSessions) != 1 || codexStats.TopSessions[0].SessionTitle != "主会话标题" || codexStats.TopSessions[0].SubagentCount != 1 {
 		t.Fatalf("expected merged Codex root session with 1 subagent, got %+v", codexStats.TopSessions)
 	}
+	if len(allStats.ModelDistributions) != 2 {
+		t.Fatalf("expected 2 model distributions, got %d", len(allStats.ModelDistributions))
+	}
+	for _, mb := range allStats.ModelDistributions {
+		if len(mb.Agents) == 0 || mb.CacheHitRate <= 0 || mb.CostSharePercent <= 0 || mb.RequestSharePercent <= 0 {
+			t.Fatalf("expected enriched model breakdown fields, got %+v", mb)
+		}
+	}
 }

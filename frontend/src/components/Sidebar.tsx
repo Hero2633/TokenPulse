@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import {
   ArrowUpDown,
+  BarChart3,
   Coins,
   Database,
   LayoutGrid,
@@ -28,6 +29,7 @@ const navItems: Array<{
   { id: 'dashboard', label: '总览', icon: LayoutGrid },
   { id: 'requests', label: '请求日志', icon: ArrowUpDown },
   { id: 'sessions', label: '会话分析', icon: MessageSquareText },
+  { id: 'models', label: '模型排行', icon: BarChart3 },
   { id: 'pricing', label: '模型定价', icon: Coins },
   { id: 'sources', label: '数据源', icon: Database },
 ];

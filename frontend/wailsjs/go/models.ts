@@ -212,13 +212,19 @@ export namespace domain {
 	}
 	export class ModelBreakdown {
 	    model: string;
+	    agents: string[];
 	    requests: number;
 	    inputTokens: number;
 	    outputTokens: number;
 	    cacheRead: number;
+	    cacheWrite: number;
 	    totalTokens: number;
+	    cacheHitRate: number;
 	    costUsd: number;
+	    savedCostUsd: number;
 	    sharePercent: number;
+	    costSharePercent: number;
+	    requestSharePercent: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ModelBreakdown(source);
@@ -227,13 +233,19 @@ export namespace domain {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.model = source["model"];
+	        this.agents = source["agents"];
 	        this.requests = source["requests"];
 	        this.inputTokens = source["inputTokens"];
 	        this.outputTokens = source["outputTokens"];
 	        this.cacheRead = source["cacheRead"];
+	        this.cacheWrite = source["cacheWrite"];
 	        this.totalTokens = source["totalTokens"];
+	        this.cacheHitRate = source["cacheHitRate"];
 	        this.costUsd = source["costUsd"];
+	        this.savedCostUsd = source["savedCostUsd"];
 	        this.sharePercent = source["sharePercent"];
+	        this.costSharePercent = source["costSharePercent"];
+	        this.requestSharePercent = source["requestSharePercent"];
 	    }
 	}
 	export class TopSessionItem {

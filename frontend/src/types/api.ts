@@ -119,6 +119,8 @@ export interface RollingWindowStats {
   cacheRead: number;
   costUsd: number;
   tokensPerMin: number;
+  netTokensPerMin: number;
+  elapsedMinutes: number;
 }
 
 export interface DataSourceStatus {

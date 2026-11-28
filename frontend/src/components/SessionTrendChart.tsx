@@ -1,5 +1,5 @@
 import { ExternalLink, Layers, X } from 'lucide-react';
-import { memo, useId, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   formatCost,
   formatDateTime,
@@ -32,11 +32,285 @@ const modeTabs: Array<{ id: SessionMetricMode; label: string }> = [
   { id: 'cost', label: '单步费用' },
 ];
 
+interface SessionStaticCanvasProps {
+  width: number;
+  height: number;
+  padTop: number;
+  padLeft: number;
+  padRight: number;
+  baseY: number;
+  usableH: number;
+  steps: SessionStepPoint[];
+  xs: number[];
+  activeMainCoords: PointCoord[];
+  primaryPath: { line: string; area: string };
+  secondaryPath: { line: string; area: string };
+  tertiaryPath: { line: string; area: string };
+  yTicks: Array<{ y: number; label: string }>;
+  refY: number | null;
+  refText: string;
+  refColor: string;
+  peakCoord: PointCoord | null;
+  peakPos: number;
+  peakText: string;
+  selectedPos: number;
+  primaryColor: string;
+  mode: SessionMetricMode;
+  labelStride: number;
+  showAllDots: boolean;
+  svgRef: React.RefObject<SVGSVGElement | null>;
+}
+
+/**
+ * 纯静态会话折线底图组件：不接收 hoveredPos，仅在会话切换/口径变化/点击锁定步骤时更新。
+ */
+const SessionStaticCanvas = memo(function SessionStaticCanvas({
+  width,
+  height,
+  padTop,
+  padLeft,
+  padRight,
+  baseY,
+  usableH,
+  steps,
+  xs,
+  activeMainCoords,
+  primaryPath,
+  secondaryPath,
+  tertiaryPath,
+  yTicks,
+  refY,
+  refText,
+  refColor,
+  peakCoord,
+  peakPos,
+  peakText,
+  selectedPos,
+  primaryColor,
+  mode,
+  labelStride,
+  showAllDots,
+  svgRef,
+}: SessionStaticCanvasProps) {
+  const gradPrimaryId = useId();
+  const gradSecondaryId = useId();
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={`0 0 ${width} ${height}`}
+      className="w-full h-full overflow-visible"
+    >
+      <defs>
+        <linearGradient id={gradPrimaryId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={primaryColor} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={primaryColor} stopOpacity="0.02" />
+        </linearGradient>
+        <linearGradient id={gradSecondaryId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.14" />
+          <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+
+      {/* 左侧 Y 轴 4 档刻度 + 水平网格 */}
+      {yTicks.map((tk, idx) => (
+        <g key={idx}>
+          <line
+            x1={padLeft}
+            x2={width - padRight}
+            y1={tk.y}
+            y2={tk.y}
+            stroke="currentColor"
+            className={
+              idx === 0
+                ? 'text-slate-300/80 dark:text-slate-700/80'
+                : 'text-slate-300/55 dark:text-slate-700/60'
+            }
+            strokeWidth="1"
+            strokeDasharray={idx === 0 ? undefined : '3 4'}
+          />
+          <text
+            x={padLeft - 6}
+            y={tk.y + 3.5}
+            textAnchor="end"
+            className="text-[10px] fill-[var(--tp-text-muted)] tabular-nums"
+          >
+            {tk.label}
+          </text>
+        </g>
+      ))}
+
+      {/* 均线 / 85% 优秀线 */}
+      {refY !== null && (
+        <g>
+          <line
+            x1={padLeft}
+            x2={width - padRight}
+            y1={refY}
+            y2={refY}
+            stroke={refColor}
+            strokeOpacity="0.65"
+            strokeWidth="1.2"
+            strokeDasharray="4 4"
+          />
+          <text
+            x={width - padRight - 2}
+            y={Math.max(padTop + 9, refY - 4)}
+            textAnchor="end"
+            style={{ fill: refColor }}
+            className="text-[9.5px] font-medium tabular-nums"
+          >
+            {refText}
+          </text>
+        </g>
+      )}
+
+      {/* 选中步序常驻定位光带与定位线 */}
+      {selectedPos >= 0 && xs[selectedPos] !== undefined && (
+        <g>
+          <rect
+            x={Math.max(padLeft, xs[selectedPos] - 10)}
+            y={padTop}
+            width={20}
+            height={usableH}
+            rx={5}
+            fill="var(--tp-accent)"
+            fillOpacity="0.1"
+          />
+          <line
+            x1={xs[selectedPos]}
+            x2={xs[selectedPos]}
+            y1={padTop}
+            y2={baseY}
+            stroke="var(--tp-accent)"
+            strokeWidth="1.4"
+          />
+        </g>
+      )}
+
+      {/* 面积渐变 */}
+      {primaryPath.area && (
+        <path d={primaryPath.area} fill={`url(#${gradPrimaryId})`} />
+      )}
+      {mode === 'context' && secondaryPath.area && (
+        <path d={secondaryPath.area} fill={`url(#${gradSecondaryId})`} />
+      )}
+
+      {/* 折线主体 */}
+      {mode === 'context' && tertiaryPath.line && (
+        <path
+          d={tertiaryPath.line}
+          fill="none"
+          stroke="#6366F1"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+      )}
+      {mode === 'context' && secondaryPath.line && (
+        <path
+          d={secondaryPath.line}
+          fill="none"
+          stroke="#0EA5E9"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      )}
+      {primaryPath.line && (
+        <path
+          d={primaryPath.line}
+          fill="none"
+          stroke={primaryColor}
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+      )}
+
+      {/* 步数 <= 40 时渲染所有节点圆点 */}
+      {showAllDots &&
+        activeMainCoords.map((p, i) => {
+          if (i === selectedPos || i === peakPos) return null;
+          return (
+            <circle
+              key={`dot-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r="2.4"
+              fill={primaryColor}
+              stroke="var(--tp-card-bg)"
+              strokeWidth="1.1"
+            />
+          );
+        })}
+
+      {/* 自动峰值点高亮标注 */}
+      {peakCoord && (
+        <g>
+          <circle
+            cx={peakCoord.x}
+            cy={peakCoord.y}
+            r="4"
+            fill={primaryColor}
+            stroke="#FFFFFF"
+            strokeWidth="1.7"
+          />
+          <text
+            x={peakCoord.x}
+            y={Math.max(12, peakCoord.y - 8)}
+            textAnchor={
+              peakCoord.x < padLeft + 64
+                ? 'start'
+                : peakCoord.x > width - padRight - 64
+                  ? 'end'
+                  : 'middle'
+            }
+            className="text-[10px] font-semibold fill-[var(--tp-accent)] tabular-nums"
+          >
+            {peakText}
+          </text>
+        </g>
+      )}
+
+      {/* 选中锁定高亮锚点 */}
+      {selectedPos >= 0 && activeMainCoords[selectedPos] && (
+        <circle
+          cx={activeMainCoords[selectedPos].x}
+          cy={activeMainCoords[selectedPos].y}
+          r="5"
+          fill="var(--tp-accent)"
+          stroke="#FFFFFF"
+          strokeWidth="2.2"
+        />
+      )}
+
+      {/* X 轴步序标签 */}
+      {steps.map((st, i) => {
+        const showLabel =
+          i === 0 || i === steps.length - 1 || i % labelStride === 0;
+        if (!showLabel && selectedPos !== i) return null;
+        return (
+          <text
+            key={`${st.stepIndex}-${i}`}
+            x={xs[i]}
+            y={height - 5}
+            textAnchor={i === 0 ? 'start' : i === steps.length - 1 ? 'end' : 'middle'}
+            className={`text-[10px] tabular-nums ${
+              selectedPos === i
+                ? 'fill-[var(--tp-accent)] font-semibold'
+                : 'fill-[var(--tp-text-muted)]'
+            }`}
+          >
+            #{st.stepIndex}
+          </text>
+        );
+      })}
+    </svg>
+  );
+});
+
 /**
  * 会话分析高密度交互折线图：
- * - 支持 上下文增长 / 缓存命中率 / 单步费用 三口径切换，以及 线性/对数 刻度切换；
- * - 顶部 4 项会话走势速览条 + 左侧 4 档 Y 轴 + 均线/85%优秀参考线 + 自动峰值点；
- * - 悬浮实时显示完整时间与多维 Token 数据浮卡，点击节点与下方明细表双向联动定位。
+ * - 静态底图通过 React.memo 隔离，移除上百个热区节点，采用容器级 rAF 指针追踪；
+ * - 鼠标滑动丝滑跟手，点击任意位置与下方步骤明细表双向联动定位。
  */
 export const SessionTrendChart = memo(function SessionTrendChart({
   steps,
@@ -53,8 +327,10 @@ export const SessionTrendChart = memo(function SessionTrendChart({
     inputTokens: true,
   });
   const [hoveredPos, setHoveredPos] = useState<number | null>(null);
-  const gradPrimaryId = useId();
-  const gradSecondaryId = useId();
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const ctmCacheRef = useRef<{ a: number; e: number } | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const width = 680;
   const height = 216;
@@ -78,13 +354,15 @@ export const SessionTrendChart = memo(function SessionTrendChart({
 
   const effectiveScale: ScaleMode = mode === 'hitRate' ? 'linear' : scale;
 
-  const formatMetricVal = (v: number): string => {
-    if (mode === 'hitRate') return `${v.toFixed(0)}%`;
-    if (mode === 'cost') return formatCost(v);
-    return formatTokensCompact(v);
-  };
+  const formatMetricVal = useCallback(
+    (v: number): string => {
+      if (mode === 'hitRate') return `${v.toFixed(0)}%`;
+      if (mode === 'cost') return formatCost(v);
+      return formatTokensCompact(v);
+    },
+    [mode],
+  );
 
-  // 顶部 4 项会话走势速览指标
   const summary = useMemo(() => {
     if (steps.length === 0) {
       return {
@@ -204,7 +482,6 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       label: formatMetricVal(fromRatio(r)),
     }));
 
-    // 参考虚线：hitRate 固定 85% 优秀线；context / cost 显示步均参考线
     let refY: number | null = null;
     let refText = '';
     let refColor = '#F59E0B';
@@ -273,12 +550,7 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       peakPos,
       peakVal,
     };
-  }, [steps, mode, effectiveScale, visibleSeries, summary, baseY, usableH, usableW]);
-
-  const hovered = hoveredPos !== null ? steps[hoveredPos] ?? null : null;
-  const hoveredHit = hovered ? getCacheHitStyle(hovered.cacheHitRate) : null;
-  const hoverX = hoveredPos !== null ? computed.xs[hoveredPos] ?? width / 2 : width / 2;
-  const hoverPctX = Math.min(76, Math.max(24, (hoverX / width) * 100));
+  }, [steps, mode, effectiveScale, visibleSeries, summary, baseY, usableH, usableW, formatMetricVal]);
 
   const primaryColor =
     mode === 'cost' ? '#10B981' : mode === 'hitRate' ? '#0EA5E9' : '#007AFF';
@@ -293,11 +565,107 @@ export const SessionTrendChart = memo(function SessionTrendChart({
       : computed.primaryCoords;
 
   const peakCoord =
-    computed.peakPos >= 0 ? activeMainCoords[computed.peakPos] ?? null : null;
+    computed.peakPos >= 0 && computed.peakVal > 0
+      ? activeMainCoords[computed.peakPos] ?? null
+      : null;
 
-  // X 轴最多约 8 个稀疏刻度（首尾必显）
+  const peakText =
+    computed.peakVal > 0
+      ? `峰值 ${mode === 'hitRate' ? `${computed.peakVal.toFixed(1)}%` : formatMetricVal(computed.peakVal)}`
+      : '';
+
   const labelStride = steps.length > 8 ? Math.ceil(steps.length / 8) : 1;
   const showAllDots = steps.length <= 40;
+
+  const refreshCtmCache = useCallback(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const ctm = svg.getScreenCTM();
+    if (ctm && ctm.a > 0) {
+      ctmCacheRef.current = { a: ctm.a, e: ctm.e };
+    }
+  }, []);
+
+  useEffect(() => {
+    ctmCacheRef.current = null;
+    const onResize = () => {
+      ctmCacheRef.current = null;
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, [steps]);
+
+  const resolvePosFromClientX = useCallback(
+    (clientX: number): number | null => {
+      const n = steps.length;
+      if (n === 0) return null;
+      if (!ctmCacheRef.current) {
+        refreshCtmCache();
+      }
+      const ctm = ctmCacheRef.current;
+      if (!ctm) return null;
+      const svgX = (clientX - ctm.e) / ctm.a;
+      if (n === 1) return 0;
+      const clamped = Math.min(padLeft + usableW, Math.max(padLeft, svgX));
+      const ratio = (clamped - padLeft) / usableW;
+      return Math.min(n - 1, Math.max(0, Math.round(ratio * (n - 1))));
+    },
+    [steps.length, padLeft, usableW, refreshCtmCache],
+  );
+
+  const handlePointerEnter = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      refreshCtmCache();
+      const pos = resolvePosFromClientX(e.clientX);
+      if (pos !== null) setHoveredPos(pos);
+    },
+    [refreshCtmCache, resolvePosFromClientX],
+  );
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const clientX = e.clientX;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const pos = resolvePosFromClientX(clientX);
+        if (pos !== null) {
+          setHoveredPos((prev) => (prev === pos ? prev : pos));
+        }
+      });
+    },
+    [resolvePosFromClientX],
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setHoveredPos(null);
+  }, []);
+
+  const handlePlotClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const pos = hoveredPos ?? resolvePosFromClientX(e.clientX);
+      if (pos !== null && steps[pos]) {
+        onSelectStep(steps[pos]);
+      }
+    },
+    [hoveredPos, resolvePosFromClientX, steps, onSelectStep],
+  );
+
+  const hovered = hoveredPos !== null ? steps[hoveredPos] ?? null : null;
+  const hoveredHit = hovered ? getCacheHitStyle(hovered.cacheHitRate) : null;
+  const hoverX = hoveredPos !== null ? computed.xs[hoveredPos] ?? width / 2 : width / 2;
+  const hoverPctX = Math.min(76, Math.max(24, (hoverX / width) * 100));
 
   return (
     <div className="space-y-2.5">
@@ -455,20 +823,23 @@ export const SessionTrendChart = memo(function SessionTrendChart({
         </div>
       )}
 
-      {/* 高密度折线图主体 */}
+      {/* 高密度折线图主体：单事件监听 + rAF 节流 + 双层解耦 */}
       <div
-        className="relative h-[222px] rounded-2xl bg-[var(--tp-surface-subtle)]/80 px-2.5 py-2 flex flex-col justify-center select-none"
-        onMouseLeave={() => setHoveredPos(null)}
+        className="relative h-[222px] rounded-2xl bg-[var(--tp-surface-subtle)]/80 px-2.5 py-2 flex flex-col justify-center select-none cursor-pointer"
+        onPointerEnter={handlePointerEnter}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        onClick={handlePlotClick}
       >
         {hovered && hoveredHit && (
           <div
             style={{
               left: `${hoverPctX}%`,
-              transform: 'translateX(-50%)',
+              transform: 'translate3d(-50%, 0, 0)',
               backgroundColor: 'var(--tp-card-bg)',
               boxShadow: '0 10px 28px rgba(0, 0, 0, 0.22)',
             }}
-            className="pointer-events-none absolute top-2 z-20 px-3 py-2 rounded-xl border border-[var(--tp-divider)] text-[11.5px] whitespace-nowrap tabular-nums"
+            className="pointer-events-none absolute top-2 z-20 px-3 py-2 rounded-xl border border-[var(--tp-divider)] text-[11.5px] whitespace-nowrap tabular-nums transition-[left] duration-75 ease-out will-change-[left]"
           >
             <div className="flex items-center justify-between gap-4">
               <span className="font-semibold text-[var(--tp-text-primary)]">
@@ -496,193 +867,42 @@ export const SessionTrendChart = memo(function SessionTrendChart({
         )}
 
         {steps.length > 0 ? (
-          <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-full overflow-visible">
-            <defs>
-              <linearGradient id={gradPrimaryId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={primaryColor} stopOpacity="0.28" />
-                <stop offset="100%" stopColor={primaryColor} stopOpacity="0.02" />
-              </linearGradient>
-              <linearGradient id={gradSecondaryId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.14" />
-                <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
+          <div className="relative w-full h-full">
+            <SessionStaticCanvas
+              width={width}
+              height={height}
+              padTop={padTop}
+              padLeft={padLeft}
+              padRight={padRight}
+              baseY={baseY}
+              usableH={usableH}
+              steps={steps}
+              xs={computed.xs}
+              activeMainCoords={activeMainCoords}
+              primaryPath={computed.primaryPath}
+              secondaryPath={computed.secondaryPath}
+              tertiaryPath={computed.tertiaryPath}
+              yTicks={computed.yTicks}
+              refY={computed.refY}
+              refText={computed.refText}
+              refColor={computed.refColor}
+              peakCoord={peakCoord}
+              peakPos={computed.peakPos}
+              peakText={peakText}
+              selectedPos={selectedPos}
+              primaryColor={primaryColor}
+              mode={mode}
+              labelStride={labelStride}
+              showAllDots={showAllDots}
+              svgRef={svgRef}
+            />
 
-            {/* 左侧 Y 轴 4 档刻度 + 水平网格 */}
-            {computed.yTicks.map((tk, idx) => (
-              <g key={idx}>
-                <line
-                  x1={padLeft}
-                  x2={width - padRight}
-                  y1={tk.y}
-                  y2={tk.y}
-                  stroke="currentColor"
-                  className={
-                    idx === 0
-                      ? 'text-slate-300/80 dark:text-slate-700/80'
-                      : 'text-slate-300/55 dark:text-slate-700/60'
-                  }
-                  strokeWidth="1"
-                  strokeDasharray={idx === 0 ? undefined : '3 4'}
-                />
-                <text
-                  x={padLeft - 6}
-                  y={tk.y + 3.5}
-                  textAnchor="end"
-                  className="text-[10px] fill-[var(--tp-text-muted)] tabular-nums"
-                >
-                  {tk.label}
-                </text>
-              </g>
-            ))}
-
-            {/* 均线 / 85% 优秀线 */}
-            {computed.refY !== null && (
-              <g>
-                <line
-                  x1={padLeft}
-                  x2={width - padRight}
-                  y1={computed.refY}
-                  y2={computed.refY}
-                  stroke={computed.refColor}
-                  strokeOpacity="0.65"
-                  strokeWidth="1.2"
-                  strokeDasharray="4 4"
-                />
-                <text
-                  x={width - padRight - 2}
-                  y={Math.max(padTop + 9, computed.refY - 4)}
-                  textAnchor="end"
-                  style={{ fill: computed.refColor }}
-                  className="text-[9.5px] font-medium tabular-nums"
-                >
-                  {computed.refText}
-                </text>
-              </g>
-            )}
-
-            {/* 选中步序常驻定位光带与定位线 */}
-            {selectedPos >= 0 && computed.xs[selectedPos] !== undefined && (
-              <g>
-                <rect
-                  x={Math.max(padLeft, computed.xs[selectedPos] - 10)}
-                  y={padTop}
-                  width={20}
-                  height={usableH}
-                  rx={5}
-                  fill="var(--tp-accent)"
-                  fillOpacity="0.1"
-                />
-                <line
-                  x1={computed.xs[selectedPos]}
-                  x2={computed.xs[selectedPos]}
-                  y1={padTop}
-                  y2={baseY}
-                  stroke="var(--tp-accent)"
-                  strokeWidth="1.4"
-                />
-              </g>
-            )}
-
-            {/* 面积渐变 */}
-            {computed.primaryPath.area && (
-              <path d={computed.primaryPath.area} fill={`url(#${gradPrimaryId})`} />
-            )}
-            {mode === 'context' && computed.secondaryPath.area && (
-              <path d={computed.secondaryPath.area} fill={`url(#${gradSecondaryId})`} />
-            )}
-
-            {/* 折线主体 */}
-            {mode === 'context' && computed.tertiaryPath.line && (
-              <path
-                d={computed.tertiaryPath.line}
-                fill="none"
-                stroke="#6366F1"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-              />
-            )}
-            {mode === 'context' && computed.secondaryPath.line && (
-              <path
-                d={computed.secondaryPath.line}
-                fill="none"
-                stroke="#0EA5E9"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            )}
-            {computed.primaryPath.line && (
-              <path
-                d={computed.primaryPath.line}
-                fill="none"
-                stroke={primaryColor}
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-            )}
-
-            {/* 步数 <= 40 时渲染所有节点圆点；步数多时保持曲线清爽高帧率 */}
-            {showAllDots &&
-              activeMainCoords.map((p, i) => {
-                if (i === hoveredPos || i === selectedPos || i === computed.peakPos) {
-                  return null;
-                }
-                return (
-                  <circle
-                    key={`dot-${i}`}
-                    cx={p.x}
-                    cy={p.y}
-                    r="2.4"
-                    fill={primaryColor}
-                    stroke="var(--tp-card-bg)"
-                    strokeWidth="1.1"
-                  />
-                );
-              })}
-
-            {/* 自动峰值点高亮标注 */}
-            {peakCoord && computed.peakVal > 0 && hoveredPos !== computed.peakPos && (
-              <g>
-                <circle
-                  cx={peakCoord.x}
-                  cy={peakCoord.y}
-                  r="4"
-                  fill={primaryColor}
-                  stroke="#FFFFFF"
-                  strokeWidth="1.7"
-                />
-                <text
-                  x={peakCoord.x}
-                  y={Math.max(12, peakCoord.y - 8)}
-                  textAnchor={
-                    peakCoord.x < padLeft + 64
-                      ? 'start'
-                      : peakCoord.x > width - padRight - 64
-                        ? 'end'
-                        : 'middle'
-                  }
-                  className="text-[10px] font-semibold fill-[var(--tp-accent)] tabular-nums"
-                >
-                  峰值 {mode === 'hitRate' ? `${computed.peakVal.toFixed(1)}%` : formatMetricVal(computed.peakVal)}
-                </text>
-              </g>
-            )}
-
-            {/* 选中锁定高亮锚点 */}
-            {selectedPos >= 0 && activeMainCoords[selectedPos] && (
-              <circle
-                cx={activeMainCoords[selectedPos].x}
-                cy={activeMainCoords[selectedPos].y}
-                r="5"
-                fill="var(--tp-accent)"
-                stroke="#FFFFFF"
-                strokeWidth="2.2"
-              />
-            )}
-
-            {/* 悬浮垂直准星与高光节点 */}
+            {/* 轻量悬浮叠加层：仅随指针更新准星与当前步序高光点 */}
             {hoveredPos !== null && (
-              <>
+              <svg
+                viewBox={`0 0 ${width} ${height}`}
+                className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+              >
                 <line
                   x1={hoverX}
                   x2={hoverX}
@@ -722,49 +942,9 @@ export const SessionTrendChart = memo(function SessionTrendChart({
                     strokeWidth="1.8"
                   />
                 )}
-              </>
+              </svg>
             )}
-
-            {/* X 轴步序标签 */}
-            {steps.map((st, i) => {
-              const showLabel =
-                i === 0 || i === steps.length - 1 || i % labelStride === 0;
-              if (!showLabel && hoveredPos !== i && selectedPos !== i) return null;
-              return (
-                <text
-                  key={`${st.stepIndex}-${i}`}
-                  x={computed.xs[i]}
-                  y={height - 5}
-                  textAnchor={i === 0 ? 'start' : i === steps.length - 1 ? 'end' : 'middle'}
-                  className={`text-[10px] tabular-nums ${
-                    selectedPos === i || hoveredPos === i
-                      ? 'fill-[var(--tp-accent)] font-semibold'
-                      : 'fill-[var(--tp-text-muted)]'
-                  }`}
-                >
-                  #{st.stepIndex}
-                </text>
-              );
-            })}
-
-            {/* 隐形分列热区（悬浮预览 + 点击联动表格） */}
-            {computed.xs.map((x, i) => {
-              const stepW = steps.length > 1 ? usableW / (steps.length - 1) : usableW;
-              return (
-                <rect
-                  key={`hit-${i}`}
-                  x={x - stepW / 2}
-                  y={0}
-                  width={Math.max(stepW, 2)}
-                  height={height}
-                  fill="transparent"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredPos(i)}
-                  onClick={() => onSelectStep(steps[i])}
-                />
-              );
-            })}
-          </svg>
+          </div>
         ) : (
           <div className="h-full flex items-center justify-center text-[12.5px] text-[var(--tp-text-muted)]">
             暂无步序记录

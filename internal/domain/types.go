@@ -120,14 +120,16 @@ type TopSessionItem struct {
 }
 
 type RollingWindowStats struct {
-	WindowHours  int     `json:"windowHours"`
-	Requests     int     `json:"requests"`
-	TotalTokens  int64   `json:"totalTokens"`
-	InputTokens  int64   `json:"inputTokens"`
-	OutputTokens int64   `json:"outputTokens"`
-	CacheRead    int64   `json:"cacheRead"`
-	CostUSD      float64 `json:"costUsd"`
-	TokensPerMin float64 `json:"tokensPerMin"`
+	WindowHours     int     `json:"windowHours"`
+	Requests        int     `json:"requests"`
+	TotalTokens     int64   `json:"totalTokens"`
+	InputTokens     int64   `json:"inputTokens"`
+	OutputTokens    int64   `json:"outputTokens"`
+	CacheRead       int64   `json:"cacheRead"`
+	CostUSD         float64 `json:"costUsd"`
+	TokensPerMin    float64 `json:"tokensPerMin"`
+	NetTokensPerMin float64 `json:"netTokensPerMin"`
+	ElapsedMinutes  float64 `json:"elapsedMinutes"`
 }
 
 type DataSourceStatus struct {

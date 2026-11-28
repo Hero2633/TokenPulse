@@ -380,8 +380,15 @@ export const DashboardPage = memo(function DashboardPage({
             />
           </div>
 
-          {/* 近 5 小时滚动配额窗口消耗（对标 ccusage-web 5h block） */}
-          <div className="bento-card p-4 flex-1 flex flex-col justify-between gap-2.5">
+          {/* 近 5 小时滚动配额窗口消耗（展示净消耗速率与透明口径说明） */}
+          <div
+            className="bento-card p-4 flex-1 flex flex-col justify-between gap-2.5"
+            title={
+              stats.rolling5h.elapsedMinutes >= 1
+                ? `净耗速率 = (新增输入 + 输出) ÷ 活跃时长 ${Math.round(stats.rolling5h.elapsedMinutes)} 分钟；含缓存读取总吞吐速率为 ${formatTokensCompact(stats.rolling5h.tokensPerMin)} tok/分`
+                : '统计最近 5 小时滚动窗口内的累计消耗与净耗速率'
+            }
+          >
             <div className="flex items-center justify-between">
               <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] inline-flex items-center gap-1.5">
                 <Flame className="w-4 h-4 text-amber-500" />
@@ -405,10 +412,10 @@ export const DashboardPage = memo(function DashboardPage({
                 </div>
               </div>
               <div className="rounded-xl px-2.5 py-2 bg-[var(--tp-surface-subtle)]">
-                <div className="text-[10.5px] text-[var(--tp-text-muted)]">消耗速率</div>
-                <div className="mt-0.5 text-[14px] font-bold text-[var(--tp-accent)]">
-                  {stats.rolling5h.tokensPerMin > 0
-                    ? `${formatTokensCompact(stats.rolling5h.tokensPerMin)}/m`
+                <div className="text-[10.5px] text-[var(--tp-text-muted)]">净耗速率</div>
+                <div className="mt-0.5 text-[13.5px] font-bold text-[var(--tp-accent)]">
+                  {stats.rolling5h.netTokensPerMin > 0
+                    ? `${formatTokensCompact(stats.rolling5h.netTokensPerMin)} tok/分`
                     : '—'}
                 </div>
               </div>

@@ -962,6 +962,7 @@ func buildRollingWindow(allRecs []domain.RequestRecord, hours int) domain.Rollin
 	cutoff := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
 	win := domain.RollingWindowStats{WindowHours: hours}
 	var earliest int64
+	var netTokens int64
 	for _, r := range allRecs {
 		if r.Timestamp < cutoff {
 			continue
@@ -971,15 +972,26 @@ func buildRollingWindow(allRecs []domain.RequestRecord, hours int) domain.Rollin
 		win.OutputTokens += r.OutputTokens
 		win.CacheRead += r.CacheRead
 		win.TotalTokens += r.InputTokens + r.OutputTokens + r.CacheRead + r.CacheWrite
+		netTokens += r.InputTokens + r.OutputTokens + r.CacheWrite
 		win.CostUSD += r.CostUSD
 		if earliest == 0 || r.Timestamp < earliest {
 			earliest = r.Timestamp
 		}
 	}
-	if win.TotalTokens > 0 && earliest > 0 {
+	if earliest > 0 {
 		elapsedMin := time.Since(time.UnixMilli(earliest)).Minutes()
+		maxMin := float64(hours * 60)
+		if elapsedMin > maxMin {
+			elapsedMin = maxMin
+		}
+		win.ElapsedMinutes = elapsedMin
 		if elapsedMin >= 1 {
-			win.TokensPerMin = float64(win.TotalTokens) / elapsedMin
+			if win.TotalTokens > 0 {
+				win.TokensPerMin = float64(win.TotalTokens) / elapsedMin
+			}
+			if netTokens > 0 {
+				win.NetTokensPerMin = float64(netTokens) / elapsedMin
+			}
 		}
 	}
 	return win

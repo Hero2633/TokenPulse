@@ -52,6 +52,8 @@ const emptyStats: DashboardStats = {
     cacheRead: 0,
     costUsd: 0,
     tokensPerMin: 0,
+    netTokensPerMin: 0,
+    elapsedMinutes: 0,
   },
   agentDistributions: [],
   topSessions: [],

@@ -273,6 +273,8 @@ export namespace domain {
 	    cacheRead: number;
 	    costUsd: number;
 	    tokensPerMin: number;
+	    netTokensPerMin: number;
+	    elapsedMinutes: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new RollingWindowStats(source);
@@ -288,6 +290,8 @@ export namespace domain {
 	        this.cacheRead = source["cacheRead"];
 	        this.costUsd = source["costUsd"];
 	        this.tokensPerMin = source["tokensPerMin"];
+	        this.netTokensPerMin = source["netTokensPerMin"];
+	        this.elapsedMinutes = source["elapsedMinutes"];
 	    }
 	}
 	export class TimeBucket {

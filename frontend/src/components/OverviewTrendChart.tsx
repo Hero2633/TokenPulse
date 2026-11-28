@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { formatCost, formatTokensCompact } from '../lib/format';
 import type { TimeBucket } from '../types/api';
 
@@ -75,11 +75,234 @@ export function createScaleMapper(maxVal: number, scale: ScaleMode) {
   return { toRatio, fromRatio };
 }
 
+interface OverviewStaticCanvasProps {
+  width: number;
+  height: number;
+  padTop: number;
+  padLeft: number;
+  padRight: number;
+  buckets: TimeBucket[];
+  xs: number[];
+  primaryCoords: PointCoord[];
+  primaryPath: { line: string; area: string };
+  secondaryPath: { line: string; area: string };
+  tertiaryPath: { line: string; area: string };
+  yTicks: Array<{ y: number; label: string }>;
+  avgY: number | null;
+  avgText: string;
+  peakPoint: PointCoord | null;
+  peakIdx: number;
+  peakText: string;
+  primaryColor: string;
+  mode: MetricMode;
+  labelStep: number;
+  svgRef: React.RefObject<SVGSVGElement | null>;
+}
+
+/**
+ * 纯静态折线底图组件：严禁接收 hoveredIdx，鼠标滑动时零重绘，保持 60fps 丝滑渲染。
+ */
+const OverviewStaticCanvas = memo(function OverviewStaticCanvas({
+  width,
+  height,
+  padTop,
+  padLeft,
+  padRight,
+  buckets,
+  xs,
+  primaryCoords,
+  primaryPath,
+  secondaryPath,
+  tertiaryPath,
+  yTicks,
+  avgY,
+  avgText,
+  peakPoint,
+  peakIdx,
+  peakText,
+  primaryColor,
+  mode,
+  labelStep,
+  svgRef,
+}: OverviewStaticCanvasProps) {
+  const gradPrimaryId = useId();
+  const gradSecondaryId = useId();
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={`0 0 ${width} ${height}`}
+      className="w-full h-full min-h-[214px] overflow-visible"
+    >
+      <defs>
+        <linearGradient id={gradPrimaryId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={primaryColor} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={primaryColor} stopOpacity="0.02" />
+        </linearGradient>
+        <linearGradient id={gradSecondaryId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#6366F1" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#6366F1" stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+
+      {/* 左侧 Y 轴 4 档刻度 + 水平网格线 */}
+      {yTicks.map((tk, idx) => (
+        <g key={idx}>
+          <line
+            x1={padLeft}
+            x2={width - padRight}
+            y1={tk.y}
+            y2={tk.y}
+            stroke="currentColor"
+            className={
+              idx === 0
+                ? 'text-slate-300/80 dark:text-slate-700/80'
+                : 'text-slate-300/55 dark:text-slate-700/60'
+            }
+            strokeWidth="1"
+            strokeDasharray={idx === 0 ? undefined : '3 4'}
+          />
+          <text
+            x={padLeft - 6}
+            y={tk.y + 3.5}
+            textAnchor="end"
+            className="text-[10px] fill-[var(--tp-text-muted)] tabular-nums"
+          >
+            {tk.label}
+          </text>
+        </g>
+      ))}
+
+      {/* 活跃均值参考虚线 */}
+      {avgY !== null && (
+        <g>
+          <line
+            x1={padLeft}
+            x2={width - padRight}
+            y1={avgY}
+            y2={avgY}
+            stroke="#F59E0B"
+            strokeOpacity="0.6"
+            strokeWidth="1.2"
+            strokeDasharray="4 4"
+          />
+          <text
+            x={width - padRight - 2}
+            y={Math.max(padTop + 9, avgY - 4)}
+            textAnchor="end"
+            className="text-[9.5px] fill-amber-600 dark:fill-amber-400 font-medium tabular-nums"
+          >
+            {avgText}
+          </text>
+        </g>
+      )}
+
+      {/* 面积渐变 */}
+      {primaryPath.area && (
+        <path d={primaryPath.area} fill={`url(#${gradPrimaryId})`} />
+      )}
+      {mode === 'tokens' && secondaryPath.area && (
+        <path d={secondaryPath.area} fill={`url(#${gradSecondaryId})`} />
+      )}
+
+      {/* 折线主体 */}
+      {mode === 'tokens' && tertiaryPath.line && (
+        <path
+          d={tertiaryPath.line}
+          fill="none"
+          stroke="#10B981"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      )}
+      {mode === 'tokens' && secondaryPath.line && (
+        <path
+          d={secondaryPath.line}
+          fill="none"
+          stroke="#6366F1"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+        />
+      )}
+      {primaryPath.line && (
+        <path
+          d={primaryPath.line}
+          fill="none"
+          stroke={primaryColor}
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      )}
+
+      {/* 常规非零节点圆点 */}
+      {primaryCoords.map((p, i) => {
+        if (buckets[i]?.requests <= 0 || i === peakIdx) return null;
+        return (
+          <circle
+            key={`dot-${i}`}
+            cx={p.x}
+            cy={p.y}
+            r="2.6"
+            fill={primaryColor}
+            stroke="var(--tp-card-bg)"
+            strokeWidth="1.2"
+          />
+        );
+      })}
+
+      {/* 自动峰值点高亮标注 */}
+      {peakPoint && (
+        <g>
+          <circle
+            cx={peakPoint.x}
+            cy={peakPoint.y}
+            r="4.2"
+            fill={primaryColor}
+            stroke="#FFFFFF"
+            strokeWidth="1.8"
+          />
+          <text
+            x={peakPoint.x}
+            y={Math.max(12, peakPoint.y - 8)}
+            textAnchor={
+              peakPoint.x < padLeft + 64
+                ? 'start'
+                : peakPoint.x > width - padRight - 64
+                  ? 'end'
+                  : 'middle'
+            }
+            className="text-[10px] font-semibold fill-[var(--tp-accent)] tabular-nums"
+          >
+            {peakText}
+          </text>
+        </g>
+      )}
+
+      {/* X 轴刻度标签 */}
+      {buckets.map((b, i) => {
+        const showLabel =
+          i === 0 || i === buckets.length - 1 || i % labelStep === 0;
+        if (!showLabel) return null;
+        return (
+          <text
+            key={b.key}
+            x={xs[i]}
+            y={height - 6}
+            textAnchor={i === 0 ? 'start' : i === buckets.length - 1 ? 'end' : 'middle'}
+            className="text-[10.5px] fill-[var(--tp-text-muted)] tabular-nums"
+          >
+            {b.label}
+          </text>
+        );
+      })}
+    </svg>
+  );
+});
+
 /**
  * 首页时间序列折线统计图：
- * - 顶部 4 项紧凑走势摘要（窗口峰值 / 活跃均值 / 活跃时段 / 窗口累计），消除空白提升信息密度；
- * - 左侧 4 档 Y 轴刻度 + 均值参考线 + 峰值自动标注点 + 线性/对数比例切换 + 可点击开关图例；
- * - 支持 Token 构成（缓存读取 / 新增输入 / 输出）、参考费用、请求次数三口径切换。
+ * - 静态 SVG 底图通过 React.memo 冻结，悬浮准星、高光点与浮卡分离至轻量叠加层，
+ *   配合容器级 onPointerMove + requestAnimationFrame 实现 60fps 丝滑跟随体验。
  */
 export const OverviewTrendChart = memo(function OverviewTrendChart({
   buckets,
@@ -93,8 +316,10 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
     output: true,
   });
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const gradPrimaryId = useId();
-  const gradSecondaryId = useId();
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const ctmCacheRef = useRef<{ a: number; e: number } | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const width = 680;
   const height = 228;
@@ -110,19 +335,21 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
     setVisibleSeries((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       if (!next.cacheRead && !next.input && !next.output) {
-        return prev; // 至少保留一条折线可见
+        return prev;
       }
       return next;
     });
   };
 
-  const formatMetricVal = (v: number): string => {
-    if (mode === 'cost') return formatCost(v);
-    if (mode === 'requests') return `${Math.round(v)}`;
-    return formatTokensCompact(v);
-  };
+  const formatMetricVal = useCallback(
+    (v: number): string => {
+      if (mode === 'cost') return formatCost(v);
+      if (mode === 'requests') return `${Math.round(v)}`;
+      return formatTokensCompact(v);
+    },
+    [mode],
+  );
 
-  // 计算顶部 4 项摘要与折线几何坐标
   const computed = useMemo(() => {
     const n = buckets.length;
     if (n === 0) {
@@ -142,7 +369,6 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
         peakLabel: '—',
         activeCount: 0,
         totalSum: 0,
-        mainVals: [] as number[],
       };
     }
 
@@ -150,7 +376,6 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
       n > 1 ? padLeft + (i / (n - 1)) * usableW : padLeft + usableW / 2,
     );
 
-    // 主指标序列（Token 模式按当前可见系列之和作为单桶总量，同时绘分项曲线）
     const bucketMainVals = buckets.map((b) => {
       if (mode === 'cost') return b.costUsd;
       if (mode === 'requests') return b.requests;
@@ -161,11 +386,9 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
       );
     });
 
-    const activeBuckets = buckets.filter((b) => b.requests > 0);
-    const activeCount = activeBuckets.length;
+    const activeCount = buckets.filter((b) => b.requests > 0).length;
     const totalSum = bucketMainVals.reduce((s, v) => s + v, 0);
 
-    // 确定单曲线或分项曲线的峰值用于 Y 轴上限
     let maxVal = 0;
     let peakIdx = -1;
     let peakVal = 0;
@@ -194,7 +417,6 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
       if (maxVal <= 0) maxVal = mode === 'cost' ? 0.01 : 1;
     }
 
-    // 活跃均值参考线（Token 模式下对当前可见系列中的主系列求活跃均值）
     const refSeries =
       mode === 'tokens'
         ? buckets.map((b) =>
@@ -253,7 +475,6 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
         peakLabel,
         activeCount,
         totalSum,
-        mainVals: refSeries,
       };
     }
 
@@ -274,17 +495,12 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
       peakLabel,
       activeCount,
       totalSum,
-      mainVals: bucketMainVals,
     };
-  }, [buckets, mode, scale, visibleSeries, baseY, usableH, usableW]);
+  }, [buckets, mode, scale, visibleSeries, baseY, usableH, usableW, formatMetricVal]);
 
-  const hovered = hoveredIdx !== null ? buckets[hoveredIdx] ?? null : null;
-  const hoverX = hoveredIdx !== null ? computed.xs[hoveredIdx] ?? width / 2 : width / 2;
-  const hoverPctX = Math.min(76, Math.max(24, (hoverX / width) * 100));
   const primaryColor = mode === 'cost' ? '#10B981' : '#007AFF';
   const labelStep = buckets.length > 9 ? 2 : 1;
 
-  // 峰值标注点所属坐标（在 Token 模式下自动找主峰所在坐标）
   const peakPoint = useMemo(() => {
     if (computed.peakIdx < 0 || computed.peakVal <= 0) return null;
     const x = computed.xs[computed.peakIdx];
@@ -301,6 +517,85 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
           ? computed.secondaryCoords
           : computed.tertiaryCoords
       : computed.primaryCoords;
+
+  const refreshCtmCache = useCallback(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const ctm = svg.getScreenCTM();
+    if (ctm && ctm.a > 0) {
+      ctmCacheRef.current = { a: ctm.a, e: ctm.e };
+    }
+  }, []);
+
+  useEffect(() => {
+    ctmCacheRef.current = null;
+    const onResize = () => {
+      ctmCacheRef.current = null;
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, [buckets.length]);
+
+  const resolveIndexFromClientX = useCallback(
+    (clientX: number): number | null => {
+      const n = buckets.length;
+      if (n === 0) return null;
+      if (!ctmCacheRef.current) {
+        refreshCtmCache();
+      }
+      const ctm = ctmCacheRef.current;
+      if (!ctm) return null;
+      const svgX = (clientX - ctm.e) / ctm.a;
+      if (n === 1) return 0;
+      const clamped = Math.min(padLeft + usableW, Math.max(padLeft, svgX));
+      const ratio = (clamped - padLeft) / usableW;
+      return Math.min(n - 1, Math.max(0, Math.round(ratio * (n - 1))));
+    },
+    [buckets.length, padLeft, usableW, refreshCtmCache],
+  );
+
+  const handlePointerEnter = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      refreshCtmCache();
+      const idx = resolveIndexFromClientX(e.clientX);
+      if (idx !== null) setHoveredIdx(idx);
+    },
+    [refreshCtmCache, resolveIndexFromClientX],
+  );
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const clientX = e.clientX;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const idx = resolveIndexFromClientX(clientX);
+        if (idx !== null) {
+          setHoveredIdx((prev) => (prev === idx ? prev : idx));
+        }
+      });
+    },
+    [resolveIndexFromClientX],
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setHoveredIdx(null);
+  }, []);
+
+  const hovered = hoveredIdx !== null ? buckets[hoveredIdx] ?? null : null;
+  const hoverX = hoveredIdx !== null ? computed.xs[hoveredIdx] ?? width / 2 : width / 2;
+  const hoverPctX = Math.min(76, Math.max(24, (hoverX / width) * 100));
 
   return (
     <div className="flex flex-col h-full justify-between gap-2.5">
@@ -430,20 +725,22 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
         </div>
       )}
 
-      {/* 折线统计图主体 */}
+      {/* 折线统计图主体：容器级 rAF 指针跟踪 + 静态/悬浮解耦双层 SVG */}
       <div
-        className="relative flex-1 min-h-[224px] rounded-2xl bg-[var(--tp-surface-subtle)]/70 px-2.5 py-2 flex flex-col justify-center select-none"
-        onMouseLeave={() => setHoveredIdx(null)}
+        className="relative flex-1 min-h-[224px] rounded-2xl bg-[var(--tp-surface-subtle)]/70 px-2.5 py-2 flex flex-col justify-center select-none cursor-crosshair"
+        onPointerEnter={handlePointerEnter}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
       >
         {hovered && (
           <div
             style={{
               left: `${hoverPctX}%`,
-              transform: 'translateX(-50%)',
+              transform: 'translate3d(-50%, 0, 0)',
               backgroundColor: 'var(--tp-card-bg)',
               boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
             }}
-            className="pointer-events-none absolute top-2 z-20 px-3 py-1.5 rounded-xl border border-[var(--tp-divider)] text-[11.5px] whitespace-nowrap tabular-nums"
+            className="pointer-events-none absolute top-2 z-20 px-3 py-1.5 rounded-xl border border-[var(--tp-divider)] text-[11.5px] whitespace-nowrap tabular-nums transition-[left] duration-75 ease-out will-change-[left]"
           >
             <div className="flex items-center justify-between gap-4 font-semibold text-[var(--tp-text-primary)]">
               <span>
@@ -463,169 +760,46 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
         )}
 
         {buckets.length > 0 ? (
-          <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-full min-h-[214px] overflow-visible">
-            <defs>
-              <linearGradient id={gradPrimaryId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={primaryColor} stopOpacity="0.28" />
-                <stop offset="100%" stopColor={primaryColor} stopOpacity="0.02" />
-              </linearGradient>
-              <linearGradient id={gradSecondaryId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#6366F1" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#6366F1" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
+          <div className="relative w-full h-full min-h-[214px]">
+            <OverviewStaticCanvas
+              width={width}
+              height={height}
+              padTop={padTop}
+              padLeft={padLeft}
+              padRight={padRight}
+              buckets={buckets}
+              xs={computed.xs}
+              primaryCoords={primarySeriesCoords}
+              primaryPath={computed.primaryPath}
+              secondaryPath={computed.secondaryPath}
+              tertiaryPath={computed.tertiaryPath}
+              yTicks={computed.yTicks}
+              avgY={computed.avgY}
+              avgText={`均线 ${formatMetricVal(computed.avgVal)}`}
+              peakPoint={peakPoint}
+              peakIdx={computed.peakIdx}
+              peakText={`峰值 ${formatMetricVal(computed.peakVal)}`}
+              primaryColor={primaryColor}
+              mode={mode}
+              labelStep={labelStep}
+              svgRef={svgRef}
+            />
 
-            {/* 左侧 Y 轴 4 档刻度 + 水平网格线 */}
-            {computed.yTicks.map((tk, idx) => (
-              <g key={idx}>
-                <line
-                  x1={padLeft}
-                  x2={width - padRight}
-                  y1={tk.y}
-                  y2={tk.y}
-                  stroke="currentColor"
-                  className={
-                    idx === 0
-                      ? 'text-slate-300/80 dark:text-slate-700/80'
-                      : 'text-slate-300/55 dark:text-slate-700/60'
-                  }
-                  strokeWidth="1"
-                  strokeDasharray={idx === 0 ? undefined : '3 4'}
-                />
-                <text
-                  x={padLeft - 6}
-                  y={tk.y + 3.5}
-                  textAnchor="end"
-                  className="text-[10px] fill-[var(--tp-text-muted)] tabular-nums"
-                >
-                  {tk.label}
-                </text>
-              </g>
-            ))}
-
-            {/* 活跃均值参考虚线 */}
-            {computed.avgY !== null && (
-              <g>
-                <line
-                  x1={padLeft}
-                  x2={width - padRight}
-                  y1={computed.avgY}
-                  y2={computed.avgY}
-                  stroke="#F59E0B"
-                  strokeOpacity="0.6"
-                  strokeWidth="1.2"
-                  strokeDasharray="4 4"
-                />
-                <text
-                  x={width - padRight - 2}
-                  y={Math.max(padTop + 9, computed.avgY - 4)}
-                  textAnchor="end"
-                  className="text-[9.5px] fill-amber-600 dark:fill-amber-400 font-medium tabular-nums"
-                >
-                  均线 {formatMetricVal(computed.avgVal)}
-                </text>
-              </g>
-            )}
-
-            {/* 悬浮垂直光带 */}
+            {/* 轻量悬浮叠加层：仅绘制当前准星、光带与高亮节点 */}
             {hoveredIdx !== null && (
-              <rect
-                x={Math.max(padLeft, hoverX - 16)}
-                y={padTop}
-                width={32}
-                height={usableH}
-                rx={6}
-                fill={primaryColor}
-                fillOpacity="0.07"
-              />
-            )}
-
-            {/* 面积渐变 */}
-            {computed.primaryPath.area && (
-              <path d={computed.primaryPath.area} fill={`url(#${gradPrimaryId})`} />
-            )}
-            {mode === 'tokens' && computed.secondaryPath.area && (
-              <path d={computed.secondaryPath.area} fill={`url(#${gradSecondaryId})`} />
-            )}
-
-            {/* 折线主体 */}
-            {mode === 'tokens' && computed.tertiaryPath.line && (
-              <path
-                d={computed.tertiaryPath.line}
-                fill="none"
-                stroke="#10B981"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            )}
-            {mode === 'tokens' && computed.secondaryPath.line && (
-              <path
-                d={computed.secondaryPath.line}
-                fill="none"
-                stroke="#6366F1"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-              />
-            )}
-            {computed.primaryPath.line && (
-              <path
-                d={computed.primaryPath.line}
-                fill="none"
-                stroke={primaryColor}
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-            )}
-
-            {/* 常规非零节点圆点 */}
-            {primarySeriesCoords.map((p, i) => {
-              if (buckets[i]?.requests <= 0 || i === hoveredIdx || i === computed.peakIdx) {
-                return null;
-              }
-              return (
-                <circle
-                  key={`dot-${i}`}
-                  cx={p.x}
-                  cy={p.y}
-                  r="2.6"
+              <svg
+                viewBox={`0 0 ${width} ${height}`}
+                className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+              >
+                <rect
+                  x={Math.max(padLeft, hoverX - 16)}
+                  y={padTop}
+                  width={32}
+                  height={usableH}
+                  rx={6}
                   fill={primaryColor}
-                  stroke="var(--tp-card-bg)"
-                  strokeWidth="1.2"
+                  fillOpacity="0.07"
                 />
-              );
-            })}
-
-            {/* 自动峰值点高亮标注 */}
-            {peakPoint && hoveredIdx !== computed.peakIdx && (
-              <g>
-                <circle
-                  cx={peakPoint.x}
-                  cy={peakPoint.y}
-                  r="4.2"
-                  fill={primaryColor}
-                  stroke="#FFFFFF"
-                  strokeWidth="1.8"
-                />
-                <text
-                  x={peakPoint.x}
-                  y={Math.max(12, peakPoint.y - 8)}
-                  textAnchor={
-                    peakPoint.x < padLeft + 64
-                      ? 'start'
-                      : peakPoint.x > width - padRight - 64
-                        ? 'end'
-                        : 'middle'
-                  }
-                  className="text-[10px] font-semibold fill-[var(--tp-accent)] tabular-nums"
-                >
-                  峰值 {formatMetricVal(computed.peakVal)}
-                </text>
-              </g>
-            )}
-
-            {/* 悬浮垂直准星与多线高光节点 */}
-            {hoveredIdx !== null && (
-              <>
                 <line
                   x1={hoverX}
                   x2={hoverX}
@@ -665,48 +839,9 @@ export const OverviewTrendChart = memo(function OverviewTrendChart({
                     strokeWidth="1.8"
                   />
                 )}
-              </>
+              </svg>
             )}
-
-            {/* X 轴刻度标签 */}
-            {buckets.map((b, i) => {
-              const showLabel =
-                i === 0 || i === buckets.length - 1 || i % labelStep === 0;
-              if (!showLabel && hoveredIdx !== i) return null;
-              return (
-                <text
-                  key={b.key}
-                  x={computed.xs[i]}
-                  y={height - 6}
-                  textAnchor={i === 0 ? 'start' : i === buckets.length - 1 ? 'end' : 'middle'}
-                  className={`text-[10.5px] tabular-nums ${
-                    hoveredIdx === i
-                      ? 'fill-[var(--tp-accent)] font-semibold'
-                      : 'fill-[var(--tp-text-muted)]'
-                  }`}
-                >
-                  {b.label}
-                </text>
-              );
-            })}
-
-            {/* 隐形分列热区 */}
-            {computed.xs.map((x, i) => {
-              const stepW = buckets.length > 1 ? usableW / (buckets.length - 1) : usableW;
-              return (
-                <rect
-                  key={`hit-${i}`}
-                  x={Math.max(padLeft - 4, x - stepW / 2)}
-                  y={0}
-                  width={stepW}
-                  height={height}
-                  fill="transparent"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredIdx(i)}
-                />
-              );
-            })}
-          </svg>
+          </div>
         ) : (
           <div className="h-[214px] flex items-center justify-center text-[12.5px] text-[var(--tp-text-muted)]">
             暂无趋势数据

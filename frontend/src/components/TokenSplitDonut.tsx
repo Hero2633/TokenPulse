@@ -6,9 +6,6 @@ interface TokenSplitDonutProps {
   inputTokens: number;
   outputTokens: number;
   cacheWrite: number;
-  hitRate: number;
-  hitLabel: string;
-  hitColor: string;
 }
 
 /**
@@ -19,9 +16,6 @@ export const TokenSplitDonut = memo(function TokenSplitDonut({
   inputTokens,
   outputTokens,
   cacheWrite,
-  hitRate,
-  hitLabel,
-  hitColor,
 }: TokenSplitDonutProps) {
   const total = cacheRead + inputTokens + outputTokens + cacheWrite;
   const size = 112;
@@ -76,10 +70,10 @@ export const TokenSplitDonut = memo(function TokenSplitDonut({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-[18px] font-bold text-[var(--tp-text-primary)] tabular-nums leading-none">
-            {hitRate.toFixed(1)}%
+            {formatTokensCompact(total)}
           </span>
-          <span style={{ color: hitColor }} className="mt-1 text-[10.5px] font-semibold">
-            缓存{hitLabel}
+          <span className="mt-1 text-[10.5px] font-medium text-[var(--tp-text-muted)]">
+            Total
           </span>
         </div>
       </div>

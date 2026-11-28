@@ -1,5 +1,4 @@
 import {
-  Activity,
   ChevronRight,
   Clock,
   Coins,
@@ -78,7 +77,7 @@ export const DashboardPage = memo(function DashboardPage({
       if (modelSort === 'requests') return b.requests - a.requests;
       return b.costUsd - a.costUsd;
     });
-    return list.slice(0, 5);
+    return list.slice(0, 8);
   }, [stats.modelDistributions, modelSort]);
   const budgetPct =
     stats.dailyBudgetUsd > 0
@@ -111,10 +110,6 @@ export const DashboardPage = memo(function DashboardPage({
     });
   }, [stats.agentDistributions, stats.dataSources]);
 
-  const totalRangeRequests = useMemo(
-    () => stats.agentDistributions.reduce((sum, a) => sum + a.requests, 0),
-    [stats.agentDistributions],
-  );
 
   return (
     <div className="h-full overflow-y-auto px-7 pb-8 pt-1 space-y-4">
@@ -217,15 +212,6 @@ export const DashboardPage = memo(function DashboardPage({
             }`}
           >
             <span>全部 Agent</span>
-            <span
-              className={`text-[11px] tabular-nums px-1.5 py-0.2 rounded-full ${
-                selectedAgent === ''
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[var(--tp-surface-subtle)] text-[var(--tp-text-muted)]'
-              }`}
-            >
-              {totalRangeRequests}
-            </span>
           </button>
 
           {agentTabs.map((ag) => {
@@ -308,9 +294,9 @@ export const DashboardPage = memo(function DashboardPage({
             {formatTokensCompact(stats.totalTokens)}
           </div>
           <div className="flex items-center justify-between text-[11px] text-[var(--tp-text-muted)] tabular-nums">
-            <span>入 {formatTokensCompact(stats.totalInputTokens)}</span>
-            <span>出 {formatTokensCompact(stats.totalOutputTokens)}</span>
-            <span>缓 {formatTokensCompact(stats.totalCacheRead)}</span>
+            <span>
+              均次 {formatTokensCompact(stats.totalRequests > 0 ? stats.totalTokens / stats.totalRequests : 0)} / 次
+            </span>
           </div>
         </div>
 
@@ -328,7 +314,6 @@ export const DashboardPage = memo(function DashboardPage({
             {formatPercent(stats.avgCacheHitRate)}
           </div>
           <div className="flex items-center justify-between text-[11px] text-[var(--tp-text-muted)] tabular-nums">
-            <span>缓存读取 {formatTokensCompact(stats.totalCacheRead)}</span>
             <span>均速 {stats.avgSpeedTokensPerS > 0 ? `≈${Math.round(stats.avgSpeedTokensPerS)} tok/s` : '—'}</span>
           </div>
         </div>
@@ -373,22 +358,14 @@ export const DashboardPage = memo(function DashboardPage({
         <div className="col-span-12 lg:col-span-4 flex flex-col gap-4">
           {/* Token 类型构成环图 */}
           <div className="bento-card p-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-[var(--tp-text-primary)]">
-                Token 构成占比
-              </h2>
-              <span className="text-[11.5px] text-[var(--tp-text-muted)] tabular-nums">
-                总计 {formatTokensCompact(stats.totalTokens)}
-              </span>
-            </div>
+            <h2 className="text-[14px] font-semibold text-[var(--tp-text-primary)]">
+              Token 构成占比
+            </h2>
             <TokenSplitDonut
               cacheRead={stats.totalCacheRead}
               inputTokens={stats.totalInputTokens}
               outputTokens={stats.totalOutputTokens}
               cacheWrite={stats.totalCacheWrite}
-              hitRate={stats.avgCacheHitRate}
-              hitLabel={hitStyle.label}
-              hitColor={hitStyle.strokeColor}
             />
           </div>
 
@@ -539,57 +516,6 @@ export const DashboardPage = memo(function DashboardPage({
             </div>
           </div>
 
-          {/* Agent 维度分布汇总 */}
-          <div className="pt-3 border-t border-[var(--tp-divider)] space-y-2">
-            <div className="flex items-center justify-between text-[12px]">
-              <span className="font-medium text-[var(--tp-text-secondary)] inline-flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5" /> 按 Agent 工具分布
-              </span>
-              <button
-                type="button"
-                onClick={() => onNavigate('sources')}
-                className="text-[11.5px] text-[var(--tp-text-muted)] hover:text-[var(--tp-text-primary)] cursor-pointer"
-              >
-                管理数据源
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {stats.agentDistributions.map((ag) => {
-                const isSelected =
-                  selectedAgent.toLowerCase() === ag.agent.toLowerCase();
-                return (
-                  <button
-                    key={ag.agent}
-                    type="button"
-                    onClick={() =>
-                      onSelectAgent(isSelected ? '' : ag.agent)
-                    }
-                    className={`w-full rounded-xl px-3 py-2 flex items-center justify-between text-[12px] tabular-nums border transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-[var(--tp-accent-soft)] border-[var(--tp-accent)]/40'
-                        : 'bg-[var(--tp-surface-subtle)] border-transparent hover:border-[var(--tp-divider)]'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2 font-medium text-[var(--tp-text-primary)]">
-                      <AgentIcon agent={ag.agent} size={16} />
-                      <span>{ag.agent}</span>
-                      <span className="text-[11px] text-[var(--tp-text-muted)] font-normal">
-                        {ag.sessions} 会话 · {ag.requests} 次
-                      </span>
-                      {isSelected && (
-                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-medium bg-[var(--tp-accent)] text-white">
-                          当前视角
-                        </span>
-                      )}
-                    </span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      {formatCost(ag.costUsd)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
         </div>
       </div>
     </div>

@@ -26,7 +26,6 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
 
   const splitTotal = stats.inputTokens + stats.outputTokens + stats.cacheRead + stats.cacheWrite;
   const pct = (v: number) => (splitTotal > 0 ? (v / splitTotal) * 100 : 0);
-  const avgPerHour = stats.windowHours > 0 ? stats.requests / stats.windowHours : 0;
 
   return (
     <div
@@ -72,9 +71,7 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
           ) : (
             <>
               <span>15m activity pulse</span>
-              <span>
-                hit {stats.cacheHitRate.toFixed(1)}% · {formatAgo(stats.lastRequestUnix)}
-              </span>
+              <span>{formatAgo(stats.lastRequestUnix)}</span>
             </>
           )}
         </div>
@@ -137,12 +134,10 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
           <div className="mt-0.5 text-[14px] font-bold text-[var(--tp-text-primary)]">
             {formatTokensCompact(stats.totalTokens)}
           </div>
-          <div className="text-[10px] text-[var(--tp-text-muted)]">incl. cache</div>
         </div>
         <div className="rounded-xl px-2 py-2 min-w-0 bg-[var(--tp-surface-subtle)]">
           <div className="text-[10.5px] text-[var(--tp-text-muted)]">请求次数</div>
           <div className="mt-0.5 text-[14px] font-bold text-[var(--tp-text-primary)]">{stats.requests}</div>
-          <div className="text-[10px] text-[var(--tp-text-muted)]">{avgPerHour.toFixed(1)}/h</div>
         </div>
         <div className="rounded-xl px-2 py-2 min-w-0 bg-[var(--tp-surface-subtle)]">
           <div className="text-[10.5px] text-[var(--tp-text-muted)]">净耗速率</div>
@@ -157,9 +152,6 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
             ) : (
               <span className="text-[14px] font-bold text-[var(--tp-accent)]">—</span>
             )}
-          </div>
-          <div className="text-[10px] text-[var(--tp-text-muted)]">
-            {stats.elapsedMinutes >= 1 ? `${Math.round(stats.elapsedMinutes)} min active` : '—'}
           </div>
         </div>
       </div>

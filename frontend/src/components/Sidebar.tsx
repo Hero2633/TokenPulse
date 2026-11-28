@@ -126,7 +126,6 @@ export const Sidebar = memo(function Sidebar({
               watchActive ? 'bg-emerald-500 animate-pulse-dot' : 'bg-slate-400'
             }`}
           />
-          {!collapsed && <span>{watchActive ? '实时监听中' : '监听已暂停'}</span>}
         </div>
         {!collapsed && <span className="font-mono text-[10.5px]">{appVersion || 'v0.2.0'}</span>}
       </div>

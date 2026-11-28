@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Flame } from 'lucide-react';
 import { formatCost, formatTokensCompact } from '../lib/format';
 import type { RollingWindowStats } from '../types/api';
@@ -14,10 +15,12 @@ function formatAgo(unixMs: number): string {
 
 /**
  * 近 N 小时滚动窗口卡片：15 分钟活动脉冲图 + Token 构成条 + 核心 KPI。
- * 悬停仅有柱子上浮高亮的视觉反馈，不显示任何文字提示。
+ * 悬停某根柱子：柱子上浮高亮，并在图表面板右上角显示该时段信息（无浮层，不遮挡图表）。
  */
 export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
+  const [hover, setHover] = useState<number | null>(null);
   const buckets = stats.buckets ?? [];
+  const hoverSlot = hover !== null ? buckets[hover] : null;
   const peak = stats.peakSlotTokens || 0;
   const active = stats.requests > 0;
 
@@ -56,14 +59,26 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
       {/* 15m 活动脉冲图 */}
       <div className="rounded-xl bg-[var(--tp-surface-subtle)]/80 px-3 py-2.5">
         <div className="flex items-center justify-between text-[10.5px] text-[var(--tp-text-muted)] tabular-nums h-4">
-          <>
+          {hoverSlot ? (
+            <>
+              <span className="font-medium text-[var(--tp-text-primary)]">
+                {hoverSlot.label}–{hoverSlot.endLabel}
+              </span>
+              <span>
+                {hoverSlot.requests} req · {formatTokensCompact(hoverSlot.totalTokens)} ·{' '}
+                {formatCost(hoverSlot.costUsd)}
+              </span>
+            </>
+          ) : (
+            <>
               <span>15m activity pulse</span>
               <span>
                 hit {stats.cacheHitRate.toFixed(1)}% · {formatAgo(stats.lastRequestUnix)}
               </span>
             </>
+          )}
         </div>
-        <div className="mt-1.5 flex items-end gap-[3px] h-[52px]">
+        <div className="mt-1.5 flex items-end gap-[3px] h-[52px]" onMouseLeave={() => setHover(null)}>
           {buckets.map((b, i) => {
             const has = b.totalTokens > 0 && peak > 0;
             const ratio = has ? Math.sqrt(b.totalTokens / peak) : 0;
@@ -71,6 +86,7 @@ export function RollingWindowCard({ stats }: { stats: RollingWindowStats }) {
             return (
               <div
                 key={i}
+                onMouseEnter={() => setHover(i)}
                 className="flex-1 h-full flex items-end"
               >
                 {has ? (

@@ -26,6 +26,10 @@ export function GetSessions(arg1) {
   return window['go']['app']['Service']['GetSessions'](arg1);
 }
 
+export function OnSecondInstanceLaunch(arg1) {
+  return window['go']['app']['Service']['OnSecondInstanceLaunch'](arg1);
+}
+
 export function QueryRequests(arg1) {
   return window['go']['app']['Service']['QueryRequests'](arg1);
 }

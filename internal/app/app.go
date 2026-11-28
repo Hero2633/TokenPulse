@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"TokenPulse/internal/config"
@@ -19,7 +20,7 @@ import (
 
 // 构建期可通过 -ldflags 注入的开源版本信息。
 var (
-	Version   = "v0.2.1"
+	Version   = "v0.2.2"
 	Commit    = "dev"
 	BuildDate = ""
 )
@@ -53,6 +54,7 @@ func (s *Service) Startup(ctx context.Context) {
 	s.ctx = ctx
 	_, _ = s.store.ScanAll(false)
 	_ = s.watcher.Start(ctx)
+	runtime.EventsEmit(s.ctx, "tokenpulse:updated")
 
 	s.trayMgr = tray.Start(tray.Callbacks{
 		OnShow: func() {
@@ -91,6 +93,22 @@ func (s *Service) Shutdown(ctx context.Context) {
 	}
 	if s.trayMgr != nil {
 		s.trayMgr.Stop()
+	}
+}
+
+// OnSecondInstanceLaunch 拦截重复启动的实例，将已有主窗口从最小化或系统托盘唤醒并置前。
+func (s *Service) OnSecondInstanceLaunch(_ options.SecondInstanceData) {
+	if s.ctx == nil {
+		return
+	}
+	runtime.WindowUnminimise(s.ctx)
+	runtime.WindowShow(s.ctx)
+	s.mu.Lock()
+	pinned := s.alwaysOnTop
+	s.mu.Unlock()
+	runtime.WindowSetAlwaysOnTop(s.ctx, true)
+	if !pinned {
+		runtime.WindowSetAlwaysOnTop(s.ctx, false)
 	}
 }
 

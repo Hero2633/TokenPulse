@@ -2,6 +2,25 @@
 
 本项目版本遵循 [Semantic Versioning](https://semver.org/)，更新日志遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
 
+## [v0.2.2] - 2026-11-28
+
+### Added
+- **防重复启动单实例锁**：基于 Wails v2 `SingleInstanceLock` 实现进程级单实例互斥保护；重复启动时自动拦截新实例并将最小化或隐藏在系统托盘的已有主窗口唤醒置前。
+- **全站规范化文档与实机预览图**：重写 [README.md](README.md)、[ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [METRICS.md](docs/METRICS.md)，并附带 v0.2.2 实机首页截图（`docs/assets/dashboard-preview.png`）。
+
+### Changed
+- **高密度交互折线图与 60fps 双层解耦重构**：
+  - 将总览页「消耗趋势」与会话分析页「上下文增长轨迹」统一升级为高密度折线图，新增顶部 4 项走势速览条、Y 轴 4 档刻度、活跃均值/85%优秀参考线、自动峰值标注、线性/对数刻度切换及可点击显隐图例；
+  - 会话分析页彻底移除条形图，改为支持「上下文增长 / 缓存命中率 / 单步费用」三口径且与明细表双向联动的交互折线图；
+  - 将静态 SVG 底图（`React.memo`）与悬浮准星叠加层分离，采用容器级 `onPointerMove` + `requestAnimationFrame` + `getScreenCTM()` 缓存实现 60fps 丝滑跟随。
+- **按官方规范校准存储路径与展示细节**：
+  - Claude Code 默认路径严格遵循 `CLAUDE_CONFIG_DIR/projects`（默认 `~/.claude/projects`），并过滤 `memory/`、`tool-results/`、`mcp-tasks/` 与 `.orphaned-`/`.superseded-` 历史副本；Codex 严格匹配 `rollout-*.jsonl(.zst)` 前缀；
+  - 全站时间展示统一为完整 `YYYY-MM-DD HH:mm:ss`；默认隐藏「缓存写入」列表列与零值详情框；
+  - 全站计量单位统一改为规范英文单位（`s`、`tok/s`、`tok/min`），近 5 小时滚动窗口卡片精确统计并展示**净耗速率**（`tok/min`）。
+
+### Fixed
+- **修复首屏启动扫描竞态漏刷新**：在 `app.Service.Startup` 完成首次全量扫描后显式触发 `tokenpulse:updated` 事件，避免前端在扫描中途拉取到不完整数据时无法自动同步至全量状态。
+
 ## [v0.2.1] - 2026-11-28
 
 ### Added

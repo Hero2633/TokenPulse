@@ -109,9 +109,9 @@ export function formatDuration(sec: number | null | undefined, approx = true): s
   if (sec === null || sec === undefined || Number.isNaN(sec)) return '—';
   const prefix = approx ? '≈' : '';
   if (sec < 10) {
-    return `${prefix}${sec.toFixed(1)} 秒`;
+    return `${prefix}${sec.toFixed(1)} s`;
   }
-  return `${prefix}${Math.round(sec)} 秒`;
+  return `${prefix}${Math.round(sec)} s`;
 }
 
 export function getDurationTone(sec: number | null | undefined): string {
@@ -125,7 +125,7 @@ export function formatSpeed(tokPerSec: number | null | undefined): string {
   if (tokPerSec === null || tokPerSec === undefined || Number.isNaN(tokPerSec) || tokPerSec <= 0) {
     return '—';
   }
-  return `${Math.round(tokPerSec)} token/秒`;
+  return `${Math.round(tokPerSec)} tok/s`;
 }
 
 export function shortSessionId(id: string): string {

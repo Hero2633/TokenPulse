@@ -31,6 +31,10 @@ func main() {
 		OnStartup:        service.Startup,
 		OnBeforeClose:    service.BeforeClose,
 		OnShutdown:       service.Shutdown,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId:               "io.github.hero2633.tokenpulse.single-instance",
+			OnSecondInstanceLaunch: service.OnSecondInstanceLaunch,
+		},
 		Bind: []interface{}{
 			service,
 		},

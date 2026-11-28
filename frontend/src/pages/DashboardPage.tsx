@@ -317,7 +317,7 @@ export const DashboardPage = memo(function DashboardPage({
           </div>
           <div className="flex items-center justify-between text-[11px] text-[var(--tp-text-muted)] tabular-nums">
             <span>缓存读取 {formatTokensCompact(stats.totalCacheRead)}</span>
-            <span>均速 {stats.avgSpeedTokensPerS > 0 ? `≈${Math.round(stats.avgSpeedTokensPerS)} t/s` : '—'}</span>
+            <span>均速 {stats.avgSpeedTokensPerS > 0 ? `≈${Math.round(stats.avgSpeedTokensPerS)} tok/s` : '—'}</span>
           </div>
         </div>
 
@@ -385,7 +385,7 @@ export const DashboardPage = memo(function DashboardPage({
             className="bento-card p-4 flex-1 flex flex-col justify-between gap-2.5"
             title={
               stats.rolling5h.elapsedMinutes >= 1
-                ? `净耗速率 = (新增输入 + 输出) ÷ 活跃时长 ${Math.round(stats.rolling5h.elapsedMinutes)} 分钟；含缓存读取总吞吐速率为 ${formatTokensCompact(stats.rolling5h.tokensPerMin)} tok/分`
+                ? `净耗速率 = (新增输入 + 输出) ÷ 活跃时长 ${Math.round(stats.rolling5h.elapsedMinutes)} min；含缓存读取总吞吐速率为 ${formatTokensCompact(stats.rolling5h.tokensPerMin)} tok/min`
                 : '统计最近 5 小时滚动窗口内的累计消耗与净耗速率'
             }
           >
@@ -415,7 +415,7 @@ export const DashboardPage = memo(function DashboardPage({
                 <div className="text-[10.5px] text-[var(--tp-text-muted)]">净耗速率</div>
                 <div className="mt-0.5 text-[13.5px] font-bold text-[var(--tp-accent)]">
                   {stats.rolling5h.netTokensPerMin > 0
-                    ? `${formatTokensCompact(stats.rolling5h.netTokensPerMin)} tok/分`
+                    ? `${formatTokensCompact(stats.rolling5h.netTokensPerMin)} tok/min`
                     : '—'}
                 </div>
               </div>

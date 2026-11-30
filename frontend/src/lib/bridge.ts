@@ -2,6 +2,7 @@ import type {
   AppConfig,
   AppInfo,
   DashboardStats,
+  OtelStatus,
   RangeKey,
   RequestListResult,
   RequestQuery,
@@ -20,6 +21,9 @@ interface BackendService {
   ResetDefaultPricing(): Promise<AppConfig>;
   SetAutoStart(enabled: boolean): Promise<boolean>;
   SetCloseToTray(enabled: boolean): Promise<boolean>;
+  GetOtelStatus(): Promise<OtelStatus>;
+  SetOtelConfig(enabled: boolean, port: number): Promise<OtelStatus>;
+  ResyncOtelAgentConfigs(): Promise<OtelStatus>;
   ToggleWatch(enabled: boolean): Promise<boolean>;
   ForceRefresh(): Promise<void>;
   SelectBrainDirectory(): Promise<string>;
@@ -175,6 +179,24 @@ export async function setCloseToTray(enabled: boolean): Promise<boolean> {
   const app = getApp();
   if (!app) return enabled;
   return app.SetCloseToTray(enabled);
+}
+
+export async function getOtelStatus(): Promise<OtelStatus | null> {
+  const app = getApp();
+  if (!app?.GetOtelStatus) return null;
+  return app.GetOtelStatus();
+}
+
+export async function setOtelConfig(enabled: boolean, port: number): Promise<OtelStatus | null> {
+  const app = getApp();
+  if (!app?.SetOtelConfig) return null;
+  return app.SetOtelConfig(enabled, port);
+}
+
+export async function resyncOtelAgentConfigs(): Promise<OtelStatus | null> {
+  const app = getApp();
+  if (!app?.ResyncOtelAgentConfigs) return null;
+  return app.ResyncOtelAgentConfigs();
 }
 
 export async function toggleWatch(enabled: boolean): Promise<boolean> {

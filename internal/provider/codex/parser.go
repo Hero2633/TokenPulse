@@ -54,6 +54,7 @@ type eventMsgPayload struct {
 }
 
 type responseItemPayload struct {
+	Type    string `json:"type"`
 	Role    string `json:"role"`
 	Content []struct {
 		Text string `json:"text"`
@@ -188,14 +189,16 @@ func ParseRollout(
 	}
 
 	var (
-		meta          sessionMetaPayload
-		parentID      string
-		currentModel  string
-		currentEffort string
-		lastTotalKey  string
-		fallbackTitle string
-		stepCounter   int
-		sourceLabel   = "Codex 本地会话"
+		meta              sessionMetaPayload
+		parentID          string
+		currentModel      string
+		currentEffort     string
+		lastTotalKey      string
+		fallbackTitle     string
+		stepCounter       int
+		sourceLabel       = "Codex 本地会话"
+		lastStepStart     time.Time
+		lastUsageRecordTS time.Time
 	)
 
 	// 兜底从文件名提取 UUID（兼容 .jsonl 与 .jsonl.zst）
@@ -219,6 +222,7 @@ func ParseRollout(
 			if trimmed != "" {
 				var line rawLine
 				if json.Unmarshal([]byte(trimmed), &line) == nil {
+					lineTS := parseCodexTimestamp(line.Timestamp)
 					switch line.Type {
 					case "session_meta":
 						if json.Unmarshal(line.Payload, &meta) == nil {
@@ -236,6 +240,9 @@ func ParseRollout(
 						}
 
 					case "turn_context":
+						if !lineTS.IsZero() {
+							lastStepStart = lineTS
+						}
 						var tc turnContextPayload
 						if json.Unmarshal(line.Payload, &tc) == nil {
 							if tc.Model != "" {
@@ -250,10 +257,22 @@ func ParseRollout(
 							}
 						}
 
+					case "token_usage_record":
+						// token_usage_record 在模型返回后、本地工具执行前落盘，可作较精准的模型响应结束时间锚点
+						if !lineTS.IsZero() {
+							lastUsageRecordTS = lineTS
+						}
+
 					case "response_item":
-						if fallbackTitle == "" && parentID == "" {
-							var ri responseItemPayload
-							if json.Unmarshal(line.Payload, &ri) == nil && strings.EqualFold(ri.Role, "user") {
+						var ri responseItemPayload
+						if json.Unmarshal(line.Payload, &ri) == nil {
+							if !lineTS.IsZero() && (strings.EqualFold(ri.Role, "user") ||
+								ri.Type == "custom_tool_call_output" ||
+								ri.Type == "function_call_output" ||
+								ri.Type == "agent_message") {
+								lastStepStart = lineTS
+							}
+							if fallbackTitle == "" && parentID == "" && strings.EqualFold(ri.Role, "user") {
 								for _, item := range ri.Content {
 									if t := extractReadableTitle(item.Text); t != "" {
 										fallbackTitle = t
@@ -266,6 +285,9 @@ func ParseRollout(
 					case "event_msg":
 						var ev eventMsgPayload
 						if json.Unmarshal(line.Payload, &ev) == nil {
+							if !lineTS.IsZero() && (ev.Type == "task_started" || ev.Type == "user_message") {
+								lastStepStart = lineTS
+							}
 							if ev.Type == "user_message" && fallbackTitle == "" && parentID == "" {
 								if t := extractReadableTitle(ev.Message); t != "" {
 									fallbackTitle = t
@@ -326,14 +348,38 @@ func ParseRollout(
 									rules,
 								)
 
-								ts, _ := time.Parse(time.RFC3339Nano, line.Timestamp)
-								if ts.IsZero() {
-									ts, _ = time.Parse(time.RFC3339, line.Timestamp)
-								}
+								ts := lineTS
 								var tsMs int64
 								if !ts.IsZero() {
 									tsMs = ts.UnixMilli()
 								}
+
+								// 历史兜底近似耗时估算：优先采用 token_usage_record（排除本地工具执行时间），否则回退至 token_count 时间戳
+								var durationPtr *float64
+								var speedPtr *float64
+								durationApprox := false
+								if !lastStepStart.IsZero() && !ts.IsZero() {
+									endTS := ts
+									if !lastUsageRecordTS.IsZero() &&
+										lastUsageRecordTS.After(lastStepStart) &&
+										ts.Sub(lastUsageRecordTS) >= -2*time.Second &&
+										ts.Sub(lastUsageRecordTS) <= 60*time.Second {
+										endTS = lastUsageRecordTS
+									}
+									if d := endTS.Sub(lastStepStart).Seconds(); d >= 0.5 && d <= 300 {
+										dVal := d
+										durationPtr = &dVal
+										durationApprox = true
+										if outTok >= 20 {
+											spd := float64(outTok) / d
+											speedPtr = &spd
+										}
+									}
+								}
+								if !ts.IsZero() {
+									lastStepStart = ts
+								}
+								lastUsageRecordTS = time.Time{}
 
 								res.Records = append(res.Records, domain.RequestRecord{
 									ID:              fmt.Sprintf("codex:%s:%d", sid, stepCounter),
@@ -346,6 +392,7 @@ func ParseRollout(
 									ActualModel:     currentModel,
 									ReasoningEffort: eff,
 									InputTokens:     newInput,
+									RawInputTokens:  rawIn,
 									OutputTokens:    outTok,
 									CacheWrite:      cacheWrite,
 									CacheRead:       cachedRead,
@@ -353,9 +400,9 @@ func ParseRollout(
 									CostUSD:         costUSD,
 									SavedCostUSD:    savedUSD,
 									TTFTSeconds:     nil,
-									DurationSeconds: nil,
-									DurationApprox:  false,
-									TokensPerSec:    nil,
+									DurationSeconds: durationPtr,
+									DurationApprox:  durationApprox,
+									TokensPerSec:    speedPtr,
 									Status:          "success",
 									RawStatus:       "DONE",
 									SessionID:       sid,
@@ -490,4 +537,15 @@ func clampNonNeg(v int64) int64 {
 		return 0
 	}
 	return v
+}
+
+func parseCodexTimestamp(raw string) time.Time {
+	if raw == "" {
+		return time.Time{}
+	}
+	if ts, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return ts
+	}
+	ts, _ := time.Parse(time.RFC3339, raw)
+	return ts
 }

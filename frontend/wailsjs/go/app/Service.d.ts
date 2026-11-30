@@ -11,6 +11,8 @@ export function GetConfig():Promise<domain.AppConfig>;
 
 export function GetDashboardStats(arg1:string,arg2:string):Promise<domain.DashboardStats>;
 
+export function GetOtelStatus():Promise<domain.OtelStatus>;
+
 export function GetRequestByID(arg1:string):Promise<domain.RequestRecord>;
 
 export function GetSessions(arg1:string):Promise<Array<domain.SessionSummary>>;
@@ -23,6 +25,8 @@ export function QuitApp():Promise<void>;
 
 export function ResetDefaultPricing():Promise<domain.AppConfig>;
 
+export function ResyncOtelAgentConfigs():Promise<domain.OtelStatus>;
+
 export function SaveConfig(arg1:domain.AppConfig):Promise<void>;
 
 export function SelectBrainDirectory():Promise<string>;
@@ -32,6 +36,8 @@ export function SelectDirectory(arg1:string):Promise<string>;
 export function SetAutoStart(arg1:boolean):Promise<boolean>;
 
 export function SetCloseToTray(arg1:boolean):Promise<boolean>;
+
+export function SetOtelConfig(arg1:boolean,arg2:number):Promise<domain.OtelStatus>;
 
 export function ToggleWatch(arg1:boolean):Promise<boolean>;
 

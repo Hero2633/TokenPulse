@@ -22,9 +22,13 @@ type RequestRecord struct {
 	CostUSD           float64  `json:"costUsd"`           // 按定价表折算的参考费用 (USD)
 	SavedCostUSD      float64  `json:"savedCostUsd"`      // 缓存命中带来的参考节省费用 (USD)
 	TTFTSeconds       *float64 `json:"ttftSeconds"`       // 首字耗时（秒）；无原生字段时为 nil
-	DurationSeconds   *float64 `json:"durationSeconds"`   // 估算耗时（秒）；无可靠估算依据时为 nil
+	TTFTApprox        bool     `json:"ttftApprox"`        // 首字耗时是否为近似值（OTel 原生值为 false）
+	DurationSeconds   *float64 `json:"durationSeconds"`   // 耗时（秒）；OTel 精确值或本地近似估算值
 	DurationApprox    bool     `json:"durationApprox"`    // 耗时是否为近似估算值
-	TokensPerSec      *float64 `json:"tokensPerSec"`      // 估算输出速度 (tok/s)
+	TokensPerSec      *float64 `json:"tokensPerSec"`      // 输出速度 (tok/s)
+	TelemetryMatched  bool     `json:"telemetryMatched"`  // 是否命中 OTel 精确遥测侧车
+	RequestID         string   `json:"requestId,omitempty"` // 上游请求 ID（用于 Claude OTel 1:1 关联）
+	RawInputTokens    int64    `json:"-"`                 // 原始未去缓存输入总量（仅内存用于 Codex OTel 对齐）
 	Status            string   `json:"status"`            // success / running / error / unknown
 	RawStatus         string   `json:"rawStatus"`         // 日志原始状态字符串
 	SessionID         string   `json:"sessionId"`         // 归属主会话 ID（子代理记录自动归并至根主会话）
@@ -60,6 +64,29 @@ type AppConfig struct {
 	DailyBudgetUSD      float64       `json:"dailyBudgetUsd"`
 	CloseToTray         bool          `json:"closeToTray"`
 	AutoStart           bool          `json:"autoStart"`
+	OtelEnabled         bool          `json:"otelEnabled"`
+	OtelPort            int           `json:"otelPort"`
+}
+
+// OtelAgentSyncState 描述单个 AI 客户端的 OTel 自动配置与接收状态。
+type OtelAgentSyncState struct {
+	Agent       string `json:"agent"`       // "Codex" / "Claude Code"
+	ConfigPath  string `json:"configPath"`  // 实际配置文件路径
+	Status      string `json:"status"`      // configured / skipped_custom / not_installed / disabled / error
+	Message     string `json:"message"`     // 中文状态说明
+	EventCount  int    `json:"eventCount"`  // 已接收 OTel 性能样本数
+	LastEventAt int64  `json:"lastEventAt"` // 最近接收 Unix 毫秒时间戳
+}
+
+// OtelStatus 描述本地 OTLP/HTTP 遥测接收器及各客户端自动配置状态。
+type OtelStatus struct {
+	Enabled      bool                 `json:"enabled"`
+	Running      bool                 `json:"running"`
+	Endpoint     string               `json:"endpoint"`
+	Port         int                  `json:"port"`
+	TotalSamples int                  `json:"totalSamples"`
+	LastError    string               `json:"lastError"`
+	Agents       []OtelAgentSyncState `json:"agents"`
 }
 
 // AppInfo 描述构建与开源版本元信息。

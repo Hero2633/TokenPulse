@@ -59,6 +59,8 @@ export namespace domain {
 	    dailyBudgetUsd: number;
 	    closeToTray: boolean;
 	    autoStart: boolean;
+	    otelEnabled: boolean;
+	    otelPort: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppConfig(source);
@@ -76,6 +78,8 @@ export namespace domain {
 	        this.dailyBudgetUsd = source["dailyBudgetUsd"];
 	        this.closeToTray = source["closeToTray"];
 	        this.autoStart = source["autoStart"];
+	        this.otelEnabled = source["otelEnabled"];
+	        this.otelPort = source["otelPort"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -160,9 +164,12 @@ export namespace domain {
 	    costUsd: number;
 	    savedCostUsd: number;
 	    ttftSeconds?: number;
+	    ttftApprox: boolean;
 	    durationSeconds?: number;
 	    durationApprox: boolean;
 	    tokensPerSec?: number;
+	    telemetryMatched: boolean;
+	    requestId?: string;
 	    status: string;
 	    rawStatus: string;
 	    sessionId: string;
@@ -196,9 +203,12 @@ export namespace domain {
 	        this.costUsd = source["costUsd"];
 	        this.savedCostUsd = source["savedCostUsd"];
 	        this.ttftSeconds = source["ttftSeconds"];
+	        this.ttftApprox = source["ttftApprox"];
 	        this.durationSeconds = source["durationSeconds"];
 	        this.durationApprox = source["durationApprox"];
 	        this.tokensPerSec = source["tokensPerSec"];
+	        this.telemetryMatched = source["telemetryMatched"];
+	        this.requestId = source["requestId"];
 	        this.status = source["status"];
 	        this.rawStatus = source["rawStatus"];
 	        this.sessionId = source["sessionId"];
@@ -500,6 +510,70 @@ export namespace domain {
 	}
 	
 	
+	export class OtelAgentSyncState {
+	    agent: string;
+	    configPath: string;
+	    status: string;
+	    message: string;
+	    eventCount: number;
+	    lastEventAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new OtelAgentSyncState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent = source["agent"];
+	        this.configPath = source["configPath"];
+	        this.status = source["status"];
+	        this.message = source["message"];
+	        this.eventCount = source["eventCount"];
+	        this.lastEventAt = source["lastEventAt"];
+	    }
+	}
+	export class OtelStatus {
+	    enabled: boolean;
+	    running: boolean;
+	    endpoint: string;
+	    port: number;
+	    totalSamples: number;
+	    lastError: string;
+	    agents: OtelAgentSyncState[];
+	
+	    static createFrom(source: any = {}) {
+	        return new OtelStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.running = source["running"];
+	        this.endpoint = source["endpoint"];
+	        this.port = source["port"];
+	        this.totalSamples = source["totalSamples"];
+	        this.lastError = source["lastError"];
+	        this.agents = this.convertValues(source["agents"], OtelAgentSyncState);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class RequestListResult {
 	    items: RequestRecord[];

@@ -16,9 +16,12 @@ export interface RequestRecord {
   costUsd: number;
   savedCostUsd: number;
   ttftSeconds: number | null;
+  ttftApprox?: boolean;
   durationSeconds: number | null;
   durationApprox: boolean;
   tokensPerSec: number | null;
+  telemetryMatched?: boolean;
+  requestId?: string;
   status: 'success' | 'running' | 'error' | 'unknown' | string;
   rawStatus: string;
   sessionId: string;
@@ -52,6 +55,27 @@ export interface AppConfig {
   dailyBudgetUsd: number;
   closeToTray: boolean;
   autoStart: boolean;
+  otelEnabled?: boolean;
+  otelPort?: number;
+}
+
+export interface OtelAgentSyncState {
+  agent: string;
+  configPath: string;
+  status: 'configured' | 'skipped_custom' | 'not_installed' | 'disabled' | 'error' | string;
+  message: string;
+  eventCount: number;
+  lastEventAt: number;
+}
+
+export interface OtelStatus {
+  enabled: boolean;
+  running: boolean;
+  endpoint: string;
+  port: number;
+  totalSamples: number;
+  lastError: string;
+  agents: OtelAgentSyncState[];
 }
 
 export interface AppInfo {

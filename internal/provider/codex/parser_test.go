@@ -51,6 +51,16 @@ func TestParseRolloutAndTokenMath(t *testing.T) {
 	if r.ReasoningEffort != "high" || r.CostUSD <= 0 {
 		t.Fatalf("unexpected effort=%q cost=%f", r.ReasoningEffort, r.CostUSD)
 	}
+	if r.RawInputTokens != 22080 {
+		t.Fatalf("expected RawInputTokens=22080, got %d", r.RawInputTokens)
+	}
+	// turn_context (08:30:05Z) -> token_count (08:30:20Z) = 15s 估算耗时，248 / 15 ≈ 16.53 tok/s
+	if r.DurationSeconds == nil || !r.DurationApprox || *r.DurationSeconds < 14.9 || *r.DurationSeconds > 15.1 {
+		t.Fatalf("expected approx duration ~15s, got dur=%v approx=%v", r.DurationSeconds, r.DurationApprox)
+	}
+	if r.TokensPerSec == nil || *r.TokensPerSec < 16.0 || *r.TokensPerSec > 17.0 {
+		t.Fatalf("expected approx speed ~16.5 tok/s, got %v", r.TokensPerSec)
+	}
 }
 
 func TestParseZstRolloutAndFallbackTitle(t *testing.T) {

@@ -1,14 +1,22 @@
-import { AppWindow, FolderOpen, Power, RefreshCw } from 'lucide-react';
-import { memo, useState } from 'react';
+import { Activity, AppWindow, FolderOpen, Power, RefreshCw, ShieldCheck } from 'lucide-react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { AgentIcon } from '../components/AgentIcon';
 import {
+  getOtelStatus,
+  resyncOtelAgentConfigs,
   saveConfig,
   selectDirectory,
   setAutoStart,
   setCloseToTray,
+  setOtelConfig,
 } from '../lib/bridge';
 import { formatDateTime } from '../lib/format';
-import type { AppConfig, DashboardStats, DataSourceStatus } from '../types/api';
+import type {
+  AppConfig,
+  DashboardStats,
+  DataSourceStatus,
+  OtelStatus,
+} from '../types/api';
 
 interface SourcesPageProps {
   stats: DashboardStats;
@@ -64,6 +72,26 @@ export const SourcesPage = memo(function SourcesPage({
   onForceRefresh,
 }: SourcesPageProps) {
   const [busyKey, setBusyKey] = useState<string>('');
+  const [otelStatus, setOtelStatus] = useState<OtelStatus | null>(null);
+  const [portInput, setPortInput] = useState<string>(String(config?.otelPort ?? 43180));
+
+  const loadOtelStatus = useCallback(async () => {
+    const st = await getOtelStatus();
+    if (st) {
+      setOtelStatus(st);
+      setPortInput(String(st.port));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOtelStatus();
+  }, [loadOtelStatus, stats.lastUpdatedUnix]);
+
+  useEffect(() => {
+    if (config?.otelPort) {
+      setPortInput(String(config.otelPort));
+    }
+  }, [config?.otelPort]);
 
   const handleBrowse = async (meta: ProviderMeta) => {
     if (!config) return;
@@ -72,6 +100,51 @@ export const SourcesPage = memo(function SourcesPage({
     const next = meta.applyPath(config, picked);
     await saveConfig(next);
     onConfigSaved(next);
+    void loadOtelStatus();
+  };
+
+  const handleToggleOtel = async () => {
+    if (!config) return;
+    setBusyKey('otel');
+    try {
+      const nextEnabled = !(otelStatus?.enabled ?? config.otelEnabled ?? true);
+      const port = parsePort(portInput, otelStatus?.port ?? config.otelPort ?? 43180);
+      const st = await setOtelConfig(nextEnabled, port);
+      if (st) {
+        setOtelStatus(st);
+        setPortInput(String(st.port));
+        onConfigSaved({ ...config, otelEnabled: st.enabled, otelPort: st.port });
+      }
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const handleApplyOtelPort = async () => {
+    if (!config) return;
+    setBusyKey('otel-port');
+    try {
+      const enabled = otelStatus?.enabled ?? config.otelEnabled ?? true;
+      const port = parsePort(portInput, otelStatus?.port ?? config.otelPort ?? 43180);
+      const st = await setOtelConfig(enabled, port);
+      if (st) {
+        setOtelStatus(st);
+        setPortInput(String(st.port));
+        onConfigSaved({ ...config, otelEnabled: st.enabled, otelPort: st.port });
+      }
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const handleResyncOtel = async () => {
+    setBusyKey('otel-resync');
+    try {
+      const st = await resyncOtelAgentConfigs();
+      if (st) setOtelStatus(st);
+    } finally {
+      setBusyKey('');
+    }
   };
 
   const handleToggleCloseToTray = async () => {
@@ -165,6 +238,129 @@ export const SourcesPage = memo(function SourcesPage({
             />
           </div>
         </div>
+      </div>
+
+      {/* OTel 精确性能采集（默认开启，仅监听 127.0.0.1 并自动同步至 Codex / Claude） */}
+      <div className="bento-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="w-10 h-10 rounded-2xl bg-[var(--tp-surface-subtle)] border border-[var(--tp-divider)] flex items-center justify-center text-[var(--tp-accent)] shrink-0">
+              <Activity className="w-5 h-5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[15.5px] font-semibold text-[var(--tp-text-primary)]">
+                  OTel 精确性能采集（首字耗时 · 精确耗时 · 速度）
+                </h2>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                    otelStatus?.running
+                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      : otelStatus?.lastError
+                        ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                        : 'bg-slate-500/12 text-[var(--tp-text-muted)]'
+                  }`}
+                >
+                  {otelStatus?.running
+                    ? '本机回环监听中'
+                    : otelStatus?.lastError
+                      ? '端口监听异常'
+                      : '已停用'}
+                </span>
+              </div>
+              <p className="text-[12px] text-[var(--tp-text-muted)] mt-0.5 leading-relaxed">
+                仅监听 <code className="font-mono">{otelStatus?.endpoint || 'http://127.0.0.1:43180'}</code>，开启即自动配置至 Codex 与 Claude Code（默认脱敏正文、绝不覆盖第三方自定义 Collector，关闭时自动清理）；历史记录由本地日志自动估算兜底。
+              </p>
+            </div>
+          </div>
+          <SwitchControl
+            checked={Boolean(otelStatus?.enabled ?? config?.otelEnabled ?? true)}
+            disabled={busyKey === 'otel'}
+            onChange={() => void handleToggleOtel()}
+          />
+        </div>
+
+        {otelStatus?.lastError && (
+          <div className="rounded-xl px-3.5 py-2.5 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[12px]">
+            {otelStatus.lastError}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 bg-[var(--tp-surface-subtle)]">
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
+              <ShieldCheck className="w-3.5 h-3.5" /> 仅本机 127.0.0.1
+            </span>
+            <span className="text-[var(--tp-text-muted)]">·</span>
+            <span className="text-[var(--tp-text-secondary)] tabular-nums">
+              已采集侧车样本：{otelStatus?.totalSamples ?? 0} 条
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label className="text-[12px] text-[var(--tp-text-secondary)]">本地端口</label>
+            <input
+              type="number"
+              min={1024}
+              max={65535}
+              value={portInput}
+              onChange={(e) => setPortInput(e.target.value)}
+              className="h-8 w-24 px-2.5 rounded-lg border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[12.5px] font-mono text-[var(--tp-text-primary)] tabular-nums outline-none focus:border-[var(--tp-accent)]"
+            />
+            <button
+              type="button"
+              disabled={busyKey === 'otel-port'}
+              onClick={() => void handleApplyOtelPort()}
+              className="h-8 px-3 rounded-lg border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[12px] font-medium text-[var(--tp-text-primary)] hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer disabled:opacity-50"
+            >
+              应用端口
+            </button>
+            <button
+              type="button"
+              disabled={busyKey === 'otel-resync'}
+              onClick={() => void handleResyncOtel()}
+              className="h-8 px-3 rounded-lg border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[12px] font-medium text-[var(--tp-text-primary)] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${busyKey === 'otel-resync' ? 'animate-spin' : ''}`} />
+              重新同步
+            </button>
+          </div>
+        </div>
+
+        {otelStatus && otelStatus.agents.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {otelStatus.agents.map((ag) => {
+              const badge = getOtelSyncBadge(ag.status);
+              return (
+                <div
+                  key={ag.agent}
+                  className="rounded-2xl p-3.5 border border-[var(--tp-divider)] bg-[var(--tp-surface-subtle)]/55 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--tp-text-primary)]">
+                      <AgentIcon agent={ag.agent} size={18} />
+                      {ag.agent}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badge.cls}`}>
+                      {badge.label}
+                    </span>
+                  </div>
+                  <div className="text-[11.5px] text-[var(--tp-text-secondary)]">
+                    {ag.message}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--tp-text-muted)] tabular-nums">
+                    <span className="font-mono truncate" title={ag.configPath}>
+                      {ag.configPath || '—'}
+                    </span>
+                    <span className="shrink-0">
+                      已收 {ag.eventCount} 条{ag.lastEventAt ? ` · ${formatDateTime(ag.lastEventAt)}` : ''}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 三大 AI 工具数据源卡片 */}
@@ -271,4 +467,42 @@ function MiniStat({ label, value }: { label: string; value: string }) {
       </div>
     </div>
   );
+}
+
+function parsePort(raw: string, fallback: number): number {
+  const n = Number.parseInt(raw, 10);
+  if (Number.isFinite(n) && n >= 1024 && n <= 65535) {
+    return n;
+  }
+  return fallback;
+}
+
+function getOtelSyncBadge(status: string): { label: string; cls: string } {
+  switch (status) {
+    case 'configured':
+      return {
+        label: '已自动配置',
+        cls: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+      };
+    case 'skipped_custom':
+      return {
+        label: '保留自定义配置',
+        cls: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+      };
+    case 'error':
+      return {
+        label: '配置异常',
+        cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-300',
+      };
+    case 'not_installed':
+      return {
+        label: '未检测到目录',
+        cls: 'bg-slate-500/12 text-[var(--tp-text-muted)]',
+      };
+    default:
+      return {
+        label: '已停用',
+        cls: 'bg-slate-500/12 text-[var(--tp-text-muted)]',
+      };
+  }
 }

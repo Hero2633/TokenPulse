@@ -44,6 +44,11 @@ func DefaultClaudeProjectsDir() string {
 	return filepath.Join(home, ".claude", "projects")
 }
 
+const (
+	// DefaultOtelPort 是本地 OTLP/HTTP JSON 接收器默认回环端口（避开标准 4318 端口以防冲突）。
+	DefaultOtelPort = 43180
+)
+
 // FilePath 返回 TokenPulse 自身配置文件路径。
 func FilePath() string {
 	home, err := os.UserHomeDir()
@@ -53,7 +58,16 @@ func FilePath() string {
 	return filepath.Join(home, ".tokenpulse", "config.json")
 }
 
-// LoadOrDefault 读取本地持久化配置；不存在时返回默认配置（开机自启默认关闭，关闭最小化到托盘默认开启）。
+// OtelMetricsFilePath 返回本地 OTel 性能侧车持久化文件路径。
+func OtelMetricsFilePath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "tokenpulse_otel_metrics.jsonl"
+	}
+	return filepath.Join(home, ".tokenpulse", "otel-metrics.jsonl")
+}
+
+// LoadOrDefault 读取本地持久化配置；不存在时返回默认配置（开机自启默认关闭，关闭最小化到托盘与本地 OTel 接收器默认开启）。
 func LoadOrDefault() domain.AppConfig {
 	cfg := domain.AppConfig{
 		AntigravityBrainDir: DefaultAntigravityBrainDir(),
@@ -66,6 +80,8 @@ func LoadOrDefault() domain.AppConfig {
 		DailyBudgetUSD:      5.0,
 		CloseToTray:         true,
 		AutoStart:           false,
+		OtelEnabled:         true,
+		OtelPort:            DefaultOtelPort,
 	}
 
 	raw, err := os.ReadFile(FilePath())
@@ -102,6 +118,9 @@ func LoadOrDefault() domain.AppConfig {
 	if loaded.DailyBudgetUSD > 0 {
 		cfg.DailyBudgetUSD = loaded.DailyBudgetUSD
 	}
+	if loaded.OtelPort >= 1024 && loaded.OtelPort <= 65535 {
+		cfg.OtelPort = loaded.OtelPort
+	}
 
 	var rawMap map[string]json.RawMessage
 	if json.Unmarshal(raw, &rawMap) == nil {
@@ -110,6 +129,9 @@ func LoadOrDefault() domain.AppConfig {
 		}
 		if _, hasAuto := rawMap["autoStart"]; hasAuto {
 			cfg.AutoStart = loaded.AutoStart
+		}
+		if _, hasOtel := rawMap["otelEnabled"]; hasOtel {
+			cfg.OtelEnabled = loaded.OtelEnabled
 		}
 	}
 	return cfg

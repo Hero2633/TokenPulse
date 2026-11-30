@@ -130,8 +130,11 @@ func ParseTranscript(
 	defer f.Close()
 
 	type candidate struct {
-		entry rawEntry
-		seq   int
+		entry         rawEntry
+		seq           int
+		firstTS       time.Time
+		lastTS        time.Time
+		prevTriggerTS time.Time
 	}
 
 	dedupMap := make(map[string]int)
@@ -140,6 +143,7 @@ func ParseTranscript(
 	var customTitle string
 	var summaryTitle string
 	var seqCounter int
+	var lastTriggerTS time.Time
 
 	reader := bufio.NewReaderSize(f, 64*1024)
 	for {
@@ -149,6 +153,7 @@ func ParseTranscript(
 			if trimmed != "" {
 				var entry rawEntry
 				if json.Unmarshal([]byte(trimmed), &entry) == nil {
+					entryTS := parseClaudeTimestamp(entry.Timestamp)
 					if !tf.IsSubagent && entry.SessionID != "" && rootSessionID == "" {
 						rootSessionID = entry.SessionID
 					}
@@ -160,6 +165,11 @@ func ParseTranscript(
 					case "summary":
 						if t := strings.TrimSpace(entry.Summary); t != "" && summaryTitle == "" {
 							summaryTitle = t
+						}
+					case "user":
+						// 用户消息或工具回执（Claude 日志中 tool_result 也以 type=="user" 落盘）作为下一轮模型调用起点锚点
+						if !entryTS.IsZero() {
+							lastTriggerTS = entryTS
 						}
 					case "assistant":
 						if entry.Message == nil || entry.Message.Usage == nil {
@@ -179,15 +189,29 @@ func ParseTranscript(
 						seqCounter++
 						if key != "" {
 							if idx, exists := dedupMap[key]; exists {
-								// 保留输出更大的最终流式记录
+								// 保留输出更大的最终流式记录，同时保留首尾分片时间戳用于历史近似耗时估算
 								if entry.Message.Usage.OutputTokens >= ordered[idx].entry.Message.Usage.OutputTokens {
 									ordered[idx].entry = entry
+								}
+								if !entryTS.IsZero() {
+									if ordered[idx].firstTS.IsZero() || entryTS.Before(ordered[idx].firstTS) {
+										ordered[idx].firstTS = entryTS
+									}
+									if ordered[idx].lastTS.IsZero() || entryTS.After(ordered[idx].lastTS) {
+										ordered[idx].lastTS = entryTS
+									}
 								}
 								break
 							}
 							dedupMap[key] = len(ordered)
 						}
-						ordered = append(ordered, candidate{entry: entry, seq: seqCounter})
+						ordered = append(ordered, candidate{
+							entry:         entry,
+							seq:           seqCounter,
+							firstTS:       entryTS,
+							lastTS:        entryTS,
+							prevTriggerTS: lastTriggerTS,
+						})
 					}
 				}
 			}
@@ -229,13 +253,47 @@ func ParseTranscript(
 
 		toolNames, hasThinking := extractMetaFromContent(e.Message.Content)
 
-		ts, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
+		ts := parseClaudeTimestamp(e.Timestamp)
 		if ts.IsZero() {
-			ts, _ = time.Parse(time.RFC3339, e.Timestamp)
+			ts = c.lastTS
 		}
 		var tsMs int64
 		if !ts.IsZero() {
 			tsMs = ts.UnixMilli()
+		}
+
+		// 历史兜底近似耗时估算：优先按紧邻前一条 user/tool_result 至末条分片时间差，其次按流式首尾分片差
+		var durationPtr *float64
+		var speedPtr *float64
+		durationApprox := false
+		endTS := c.lastTS
+		if endTS.IsZero() {
+			endTS = ts
+		}
+		if !endTS.IsZero() {
+			var durSec float64
+			hasDur := false
+			if !c.prevTriggerTS.IsZero() {
+				if d := endTS.Sub(c.prevTriggerTS).Seconds(); d >= 0.5 && d <= 300 {
+					durSec = d
+					hasDur = true
+				}
+			}
+			if !hasDur && !c.firstTS.IsZero() {
+				if d := endTS.Sub(c.firstTS).Seconds(); d >= 0.5 && d <= 300 {
+					durSec = d
+					hasDur = true
+				}
+			}
+			if hasDur {
+				dVal := durSec
+				durationPtr = &dVal
+				durationApprox = true
+				if outTok >= 20 {
+					spd := float64(outTok) / durSec
+					speedPtr = &spd
+				}
+			}
 		}
 
 		srcLabel := "Claude Code"
@@ -252,6 +310,7 @@ func ParseTranscript(
 
 		records = append(records, domain.RequestRecord{
 			ID:                fmt.Sprintf("claude:%s:%d", tf.FileSessionID, c.seq),
+			RequestID:         strings.TrimSpace(e.RequestID),
 			Timestamp:         tsMs,
 			TimeISO:           e.Timestamp,
 			Agent:             "Claude Code",
@@ -268,9 +327,9 @@ func ParseTranscript(
 			CostUSD:           costUSD,
 			SavedCostUSD:      savedUSD,
 			TTFTSeconds:       nil,
-			DurationSeconds:   nil,
-			DurationApprox:    false,
-			TokensPerSec:      nil,
+			DurationSeconds:   durationPtr,
+			DurationApprox:    durationApprox,
+			TokensPerSec:      speedPtr,
 			Status:            "success",
 			RawStatus:         "DONE",
 			SessionID:         rootSessionID,
@@ -309,4 +368,15 @@ func clampNonNeg(v int64) int64 {
 		return 0
 	}
 	return v
+}
+
+func parseClaudeTimestamp(raw string) time.Time {
+	if raw == "" {
+		return time.Time{}
+	}
+	if ts, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return ts
+	}
+	ts, _ := time.Parse(time.RFC3339, raw)
+	return ts
 }

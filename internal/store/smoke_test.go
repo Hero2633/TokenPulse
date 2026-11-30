@@ -8,6 +8,7 @@ import (
 
 	"TokenPulse/internal/config"
 	"TokenPulse/internal/domain"
+	"TokenPulse/internal/otel"
 	"TokenPulse/internal/pricing"
 )
 
@@ -52,8 +53,8 @@ func TestSmokeRealLocalMultiProviderScan(t *testing.T) {
 	}
 	codexStats := st.GetDashboardStats("all", "Codex")
 	agStats := st.GetDashboardStats("all", "Antigravity")
-	t.Logf("Codex only: sessions=%d requests=%d cost=$%.4f | Antigravity only: sessions=%d requests=%d cost=$%.4f",
-		codexStats.ActiveSessions, codexStats.TotalRequests, codexStats.TotalCostUSD,
+	t.Logf("Codex only: sessions=%d requests=%d avgDur=%.2fs avgSpeed=%.1ftok/s cost=$%.4f | Antigravity only: sessions=%d requests=%d cost=$%.4f",
+		codexStats.ActiveSessions, codexStats.TotalRequests, codexStats.AvgDurationSeconds, codexStats.AvgSpeedTokensPerS, codexStats.TotalCostUSD,
 		agStats.ActiveSessions, agStats.TotalRequests, agStats.TotalCostUSD)
 	if codexStats.AllRequestsCount != stats.TotalRequests {
 		t.Fatalf("expected AllRequestsCount=%d, got %d", stats.TotalRequests, codexStats.AllRequestsCount)
@@ -140,5 +141,75 @@ func TestDashboardAgentFilterAndCodexSubagentMerge(t *testing.T) {
 		if len(mb.Agents) == 0 || mb.CacheHitRate <= 0 || mb.CostSharePercent <= 0 || mb.RequestSharePercent <= 0 {
 			t.Fatalf("expected enriched model breakdown fields, got %+v", mb)
 		}
+	}
+}
+
+func TestStoreOtelSidecarOverridesApproxFallback(t *testing.T) {
+	tmp := t.TempDir()
+	claudeProj := filepath.Join(tmp, "claude", "proj-a")
+	if err := os.MkdirAll(claudeProj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 两条 Claude 请求：req-otel 命中 OTel 精确侧车，req-hist 仅走历史估算兜底
+	jsonl := `{"type":"user","sessionId":"sess-c1","timestamp":"2026-11-28T10:00:00Z"}
+{"type":"assistant","sessionId":"sess-c1","requestId":"req-otel","timestamp":"2026-11-28T10:00:05Z","message":{"id":"m1","model":"claude-sonnet-5.5","usage":{"input_tokens":400,"cache_read_tokens":0,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":300}}}
+{"type":"user","sessionId":"sess-c1","timestamp":"2026-11-28T10:01:00Z"}
+{"type":"assistant","sessionId":"sess-c1","requestId":"req-hist","timestamp":"2026-11-28T10:01:06Z","message":{"id":"m2","model":"claude-sonnet-5.5","usage":{"input_tokens":400,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":180}}}
+`
+	if err := os.WriteFile(filepath.Join(claudeProj, "sess-c1.jsonl"), []byte(jsonl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := domain.AppConfig{
+		ClaudeProjectsDir: filepath.Join(tmp, "claude"),
+		WatchEnabled:      true,
+		PricingRules:      pricing.DefaultRules(),
+	}
+	st := New(cfg)
+	sidecar := otel.NewSidecarStore(filepath.Join(tmp, "otel.jsonl"))
+	ttftMs := 1100.0
+	durMs := 4100.0
+	sidecar.Append([]otel.MetricSample{
+		{
+			Agent:        "Claude Code",
+			Source:       "otel_trace",
+			SessionID:    "sess-c1",
+			RequestID:    "req-otel",
+			OutputTokens: 300,
+			TTFTMs:       &ttftMs,
+			DurationMs:   &durMs,
+		},
+	})
+	st.SetOtelSidecar(sidecar)
+
+	if _, err := st.ScanAll(false); err != nil {
+		t.Fatalf("ScanAll failed: %v", err)
+	}
+
+	res := st.QueryRequests(domain.RequestQuery{RangeKey: "all", Limit: 10})
+	if len(res.Items) != 2 {
+		t.Fatalf("expected 2 claude records, got %d", len(res.Items))
+	}
+
+	byReq := make(map[string]domain.RequestRecord)
+	for _, r := range res.Items {
+		byReq[r.RequestID] = r
+	}
+
+	otelRec := byReq["req-otel"]
+	if !otelRec.TelemetryMatched || otelRec.DurationApprox || otelRec.TTFTSeconds == nil || *otelRec.TTFTSeconds != 1.1 {
+		t.Fatalf("expected exact OTel override on req-otel, got %+v", otelRec)
+	}
+	// 纯解码阶段 = 4.1 - 1.1 = 3.0s -> 300 / 3.0 = 100 tok/s
+	if otelRec.TokensPerSec == nil || *otelRec.TokensPerSec < 99.9 || *otelRec.TokensPerSec > 100.1 {
+		t.Fatalf("expected 100 tok/s on req-otel, got %v", otelRec.TokensPerSec)
+	}
+
+	histRec := byReq["req-hist"]
+	if histRec.TelemetryMatched || !histRec.DurationApprox || histRec.TTFTSeconds != nil {
+		t.Fatalf("expected approx fallback on req-hist, got %+v", histRec)
+	}
+	if histRec.DurationSeconds == nil || *histRec.DurationSeconds < 5.9 || *histRec.DurationSeconds > 6.1 {
+		t.Fatalf("expected ~6s approx duration on req-hist, got %v", histRec.DurationSeconds)
 	}
 }

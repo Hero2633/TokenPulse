@@ -2,6 +2,17 @@
 
 本项目版本遵循 [Semantic Versioning](https://semver.org/)，更新日志遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
 
+## [v0.2.4] - 2026-11-30
+
+### Added
+- **本地 OTel 精确性能采集与自动同步（`127.0.0.1:43180`）**：内置基于标准库的轻量 OTLP/HTTP JSON 接收器（零新增第三方依赖），默认开启并仅监听本机回环地址，启动即自动配置至 OpenAI Codex（`~/.codex/config.toml` 托管块）与 Claude Code（`~/.claude/settings.json` 的 `env` 字段），支持自动备份原文件、跳过用户自定义远端 Collector 并在关闭开关时自动清理托管配置；精准采集并持久化首字耗时（`TTFT`）、总耗时与纯解码输出速度。
+- **Codex / Claude 历史会话耗时与速度兜底估算**：为未命中 OTel 的历史本地 JSONL 记录补充基于时间锚点（含 Codex `token_usage_record` 与 Claude `user`/流式首尾分片）的近似耗时与速度估算（带 `≈` 标记），实现「OTel 精确值优先 + 历史日志近似估算兜底」双层口径。
+- **数据源页 OTel 管理卡片与请求明细区分标识**：数据源页新增本地 OTel 监听状态、启停开关、端口调整、手动重新同步与各客户端同步状态/样本数展示；请求日志及详情抽屉明确区分 `OTel 精确` 与 `日志估算`。
+
+### Fixed
+- **修复暗黑模式下 Codex 图标消失及 Tailwind v4 `dark:` 变体未跟随 `.dark` 类的问题**：在 `frontend/src/index.css` 中声明 `@custom-variant dark (&:where(.dark, .dark *));` 并加固 Codex 暗色图标对比度。
+- **修复小窗口下「模型定价表」顶栏操作区折行跳动问题**：将顶栏改为单行固定布局（左侧副标题自适应截断、右侧保存按钮固定宽度），点击保存切换文案或缩放至最小窗口宽度时不再上下跳行。
+
 ## [v0.2.3] - 2026-11-28
 
 ### Added

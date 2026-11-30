@@ -265,12 +265,21 @@ export const RequestsPage = memo(function RequestsPage({
                   </th>
                 )}
                 {show('cost') && <th className="py-3.5 px-3 text-right">费用</th>}
-                {show('ttft') && <th className="py-3.5 px-3 text-right">首字耗时</th>}
+                {show('ttft') && (
+                  <th className="py-3.5 px-3 text-right">
+                    <span
+                      className="inline-flex items-center gap-1"
+                      title="由本地 OTel 精确采集（Codex / Claude 新会话生效）"
+                    >
+                      首字耗时 <HelpCircle className="w-3 h-3 text-[var(--tp-text-muted)]" />
+                    </span>
+                  </th>
+                )}
                 {show('duration') && (
                   <th className="py-3.5 px-3 text-right">
                     <span
                       className="inline-flex items-center gap-1"
-                      title="实时监听按落盘时间差估算；历史记录按相邻步骤时间差估算"
+                      title="命中本地 OTel 遥测显示精确值；历史记录按本地日志时间锚点近似估算（带 ≈）"
                     >
                       耗时 <HelpCircle className="w-3 h-3 text-[var(--tp-text-muted)]" />
                     </span>
@@ -373,12 +382,28 @@ export const RequestsPage = memo(function RequestsPage({
                       </td>
                     )}
                     {show('ttft') && (
-                      <td className="py-3 px-3 text-right text-[var(--tp-text-muted)] tabular-nums">
-                        {r.ttftSeconds !== null ? formatDuration(r.ttftSeconds, true) : '—'}
+                      <td
+                        title={r.telemetryMatched && r.ttftSeconds !== null ? 'OTel 精确首字耗时' : undefined}
+                        className={`py-3 px-3 text-right tabular-nums ${
+                          r.ttftSeconds !== null
+                            ? 'font-medium text-[var(--tp-text-primary)]'
+                            : 'text-[var(--tp-text-muted)]'
+                        }`}
+                      >
+                        {r.ttftSeconds !== null
+                          ? formatDuration(r.ttftSeconds, Boolean(r.ttftApprox))
+                          : '—'}
                       </td>
                     )}
                     {show('duration') && (
                       <td
+                        title={
+                          r.telemetryMatched
+                            ? 'OTel 精确响应耗时'
+                            : r.durationApprox
+                              ? '本地会话日志时间锚点近似估算'
+                              : undefined
+                        }
                         className={`py-3 px-3 text-right font-medium tabular-nums ${getDurationTone(r.durationSeconds)}`}
                       >
                         {formatDuration(r.durationSeconds, r.durationApprox)}

@@ -11,6 +11,7 @@ import (
 
 	"TokenPulse/internal/config"
 	"TokenPulse/internal/domain"
+	"TokenPulse/internal/otel"
 	"TokenPulse/internal/pricing"
 	"TokenPulse/internal/provider/antigravity"
 	"TokenPulse/internal/provider/claude"
@@ -47,6 +48,16 @@ type Store struct {
 	claudeTitles     map[string]string                 // rootSessionID -> title
 	claudeFileCount  int
 	claudeLastSyncAt time.Time
+
+	// 本地 OTel 精确性能侧车
+	otelSidecar *otel.SidecarStore
+}
+
+// SetOtelSidecar 注入本地 OTel 性能侧车存储，用于聚合阶段无副作用地融合精确 TTFT / 耗时 / 速度。
+func (s *Store) SetOtelSidecar(sc *otel.SidecarStore) {
+	s.mu.Lock()
+	s.otelSidecar = sc
+	s.mu.Unlock()
 }
 
 // New 创建并初始化多数据源 Store。
@@ -474,6 +485,10 @@ func (s *Store) collectAllRecordsLocked() []domain.RequestRecord {
 			}
 			all = append(all, r)
 		}
+	}
+
+	if s.otelSidecar != nil {
+		s.otelSidecar.EnrichRecords(all)
 	}
 
 	sort.Slice(all, func(i, j int) bool {

@@ -125,13 +125,32 @@ export function RequestDrawer({ record, onClose }: RequestDrawerProps) {
           </div>
 
           <div className="rounded-2xl p-4 border border-[var(--tp-divider)] space-y-2.5">
-            <div className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-[var(--tp-accent)]" /> 性能指标
+            <div className="flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-[var(--tp-text-primary)] flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[var(--tp-accent)]" /> 性能指标
+              </span>
+              {record.telemetryMatched ? (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                  OTel 精确
+                </span>
+              ) : record.durationSeconds !== null ? (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-500/10 text-[var(--tp-text-muted)]">
+                  日志估算
+                </span>
+              ) : null}
             </div>
             <div className="flex items-center justify-between text-[13px] tabular-nums">
               <span className="text-[var(--tp-text-secondary)]">首字耗时</span>
-              <span className="text-[var(--tp-text-muted)]">
-                {record.ttftSeconds !== null ? formatDuration(record.ttftSeconds, true) : '—'}
+              <span
+                className={
+                  record.ttftSeconds !== null
+                    ? 'font-medium text-[var(--tp-text-primary)]'
+                    : 'text-[var(--tp-text-muted)]'
+                }
+              >
+                {record.ttftSeconds !== null
+                  ? formatDuration(record.ttftSeconds, Boolean(record.ttftApprox))
+                  : '—'}
               </span>
             </div>
             <div className="flex items-center justify-between text-[13px] tabular-nums">

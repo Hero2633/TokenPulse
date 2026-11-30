@@ -76,6 +76,16 @@ func TestParseClaudeStreamingDedupAndSubagent(t *testing.T) {
 			if !recs[0].HasThinking || len(recs[0].ToolNames) != 1 || recs[0].ToolNames[0] != "Bash" {
 				t.Fatalf("unexpected tool/thinking metadata: %+v", recs[0])
 			}
+			if recs[0].RequestID != "req-1" {
+				t.Fatalf("expected RequestID req-1, got %q", recs[0].RequestID)
+			}
+			// 两条流式分片 10:00:05Z -> 10:00:08Z = 3s 近似耗时，250 / 3 ≈ 83.33 tok/s
+			if recs[0].DurationSeconds == nil || !recs[0].DurationApprox || *recs[0].DurationSeconds < 2.9 || *recs[0].DurationSeconds > 3.1 {
+				t.Fatalf("expected approx duration ~3s, got dur=%v approx=%v", recs[0].DurationSeconds, recs[0].DurationApprox)
+			}
+			if recs[0].TokensPerSec == nil || *recs[0].TokensPerSec < 80 || *recs[0].TokensPerSec > 85 {
+				t.Fatalf("expected approx speed ~83.3 tok/s, got %v", recs[0].TokensPerSec)
+			}
 		} else {
 			if len(recs) != 1 || recs[0].SubagentSessionID != "agent-abc" || recs[0].SessionID != "sess-main-1" {
 				t.Fatalf("unexpected subagent record: %+v", recs)

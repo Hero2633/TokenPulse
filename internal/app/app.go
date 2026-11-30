@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -11,6 +12,7 @@ import (
 
 	"TokenPulse/internal/config"
 	"TokenPulse/internal/domain"
+	"TokenPulse/internal/otel"
 	"TokenPulse/internal/platform/autostart"
 	"TokenPulse/internal/platform/tray"
 	"TokenPulse/internal/pricing"
@@ -20,20 +22,24 @@ import (
 
 // 构建期可通过 -ldflags 注入的开源版本信息。
 var (
-	Version   = "v0.2.3"
+	Version   = "v0.2.4"
 	Commit    = "dev"
 	BuildDate = ""
 )
 
 // Service 负责应用生命周期编排并向前端暴露 Wails RPC 绑定方法。
 type Service struct {
-	ctx         context.Context
-	store       *store.Store
-	watcher     *watcher.Watcher
-	trayMgr     *tray.Manager
-	mu          sync.Mutex
-	alwaysOnTop bool
-	quitting    atomic.Bool
+	ctx          context.Context
+	store        *store.Store
+	watcher      *watcher.Watcher
+	trayMgr      *tray.Manager
+	otelStore    *otel.SidecarStore
+	otelReceiver *otel.Receiver
+	otelMu       sync.RWMutex
+	otelAgents   []domain.OtelAgentSyncState
+	mu           sync.Mutex
+	alwaysOnTop  bool
+	quitting     atomic.Bool
 }
 
 func NewService() *Service {
@@ -41,17 +47,27 @@ func NewService() *Service {
 	cfg.AutoStart = autostart.IsEnabled()
 
 	st := store.New(cfg)
-	svc := &Service{store: st}
-	svc.watcher = watcher.New(st, func() {
+	otelStore := otel.NewSidecarStore(config.OtelMetricsFilePath())
+	st.SetOtelSidecar(otelStore)
+
+	svc := &Service{
+		store:     st,
+		otelStore: otelStore,
+	}
+	emitUpdated := func() {
 		if svc.ctx != nil {
 			runtime.EventsEmit(svc.ctx, "tokenpulse:updated")
 		}
-	})
+	}
+	svc.watcher = watcher.New(st, emitUpdated)
+	svc.otelReceiver = otel.NewReceiver(otelStore, emitUpdated)
 	return svc
 }
 
 func (s *Service) Startup(ctx context.Context) {
 	s.ctx = ctx
+	// 启动本地 OTLP/HTTP 回环接收器并按开关自动同步 Codex / Claude 配置
+	s.applyOtelConfig(s.store.GetConfig())
 	_, _ = s.store.ScanAll(false)
 	_ = s.watcher.Start(ctx)
 	runtime.EventsEmit(s.ctx, "tokenpulse:updated")
@@ -88,6 +104,9 @@ func (s *Service) BeforeClose(ctx context.Context) bool {
 }
 
 func (s *Service) Shutdown(ctx context.Context) {
+	if s.otelReceiver != nil {
+		s.otelReceiver.Stop()
+	}
 	if s.watcher != nil {
 		s.watcher.Stop()
 	}
@@ -160,6 +179,7 @@ func (s *Service) SaveConfig(cfg domain.AppConfig) error {
 	if err := s.store.UpdateConfig(cfg); err != nil {
 		return err
 	}
+	s.applyOtelConfig(cfg)
 	if s.watcher != nil {
 		s.watcher.RefreshWatchDirs()
 	}
@@ -167,6 +187,102 @@ func (s *Service) SaveConfig(cfg domain.AppConfig) error {
 		runtime.EventsEmit(s.ctx, "tokenpulse:updated")
 	}
 	return nil
+}
+
+func (s *Service) applyOtelConfig(cfg domain.AppConfig) {
+	port := cfg.OtelPort
+	if port < 1024 || port > 65535 {
+		port = config.DefaultOtelPort
+	}
+	if s.otelReceiver != nil {
+		if cfg.OtelEnabled {
+			_ = s.otelReceiver.Start(port)
+		} else {
+			s.otelReceiver.Stop()
+		}
+	}
+	synced := otel.SyncAllAgentConfigs(cfg)
+	s.otelMu.Lock()
+	s.otelAgents = synced
+	s.otelMu.Unlock()
+}
+
+// GetOtelStatus 返回本地 OTLP/HTTP 接收器运行状态及 Codex / Claude 自动配置状态。
+func (s *Service) GetOtelStatus() domain.OtelStatus {
+	cfg := s.store.GetConfig()
+	port := cfg.OtelPort
+	if port < 1024 || port > 65535 {
+		port = config.DefaultOtelPort
+	}
+
+	var running bool
+	var lastErr string
+	if s.otelReceiver != nil {
+		var runPort int
+		running, runPort, lastErr = s.otelReceiver.RuntimeState()
+		if runPort > 0 {
+			port = runPort
+		}
+	}
+
+	var total, codexCnt, claudeCnt int
+	var codexLast, claudeLast int64
+	if s.otelStore != nil {
+		total, codexCnt, codexLast, claudeCnt, claudeLast = s.otelStore.Stats()
+	}
+
+	s.otelMu.RLock()
+	agents := make([]domain.OtelAgentSyncState, len(s.otelAgents))
+	copy(agents, s.otelAgents)
+	s.otelMu.RUnlock()
+
+	for i := range agents {
+		switch agents[i].Agent {
+		case "Codex":
+			agents[i].EventCount = codexCnt
+			agents[i].LastEventAt = codexLast
+		case "Claude Code":
+			agents[i].EventCount = claudeCnt
+			agents[i].LastEventAt = claudeLast
+		}
+	}
+
+	return domain.OtelStatus{
+		Enabled:      cfg.OtelEnabled,
+		Running:      running,
+		Endpoint:     fmt.Sprintf("http://127.0.0.1:%d", port),
+		Port:         port,
+		TotalSamples: total,
+		LastError:    lastErr,
+		Agents:       agents,
+	}
+}
+
+// SetOtelConfig 切换本地 OTel 接收器开关或端口，并立即自动同步至 Codex / Claude 配置文件。
+func (s *Service) SetOtelConfig(enabled bool, port int) (domain.OtelStatus, error) {
+	if port < 1024 || port > 65535 {
+		port = config.DefaultOtelPort
+	}
+	cfg := s.store.GetConfig()
+	cfg.OtelEnabled = enabled
+	cfg.OtelPort = port
+	if err := s.store.UpdateConfig(cfg); err != nil {
+		return s.GetOtelStatus(), err
+	}
+	s.applyOtelConfig(cfg)
+	if s.ctx != nil {
+		runtime.EventsEmit(s.ctx, "tokenpulse:updated")
+	}
+	return s.GetOtelStatus(), nil
+}
+
+// ResyncOtelAgentConfigs 重新检测并同步 Codex / Claude 本地 OTel 配置。
+func (s *Service) ResyncOtelAgentConfigs() domain.OtelStatus {
+	s.applyOtelConfig(s.store.GetConfig())
+	if s.ctx != nil {
+		runtime.EventsEmit(s.ctx, "tokenpulse:updated")
+	}
+	return s.GetOtelStatus()
 }
 
 func (s *Service) SetAutoStart(enabled bool) (bool, error) {

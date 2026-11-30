@@ -93,17 +93,20 @@ export const PricingPage = memo(function PricingPage({
 
   return (
     <div className="h-full flex flex-col px-7 pb-6 pt-1 gap-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div>
-          <h1 className="text-[23px] font-semibold tracking-tight text-[var(--tp-text-primary)]">
+      <div className="flex items-center justify-between gap-4 shrink-0">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[23px] font-semibold tracking-tight text-[var(--tp-text-primary)] whitespace-nowrap">
             模型定价表
           </h1>
-          <p className="text-[12px] text-[var(--tp-text-muted)] mt-0.5">
+          <p
+            title="预置 Gemini / Claude / OpenAI 官网公开单价（USD / 每百万 Token，最长前缀优先匹配）"
+            className="text-[12px] text-[var(--tp-text-muted)] mt-0.5 truncate"
+          >
             预置 Gemini / Claude / OpenAI 官网公开单价（USD / 每百万 Token，最长前缀优先匹配）
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
           <div className="flex items-center gap-2 px-3 h-9 rounded-xl bg-[var(--tp-card-bg)] border border-[var(--tp-divider)] text-[12.5px]">
             <span className="text-[var(--tp-text-secondary)]">日预算 ($)</span>
             <input
@@ -112,7 +115,7 @@ export const PricingPage = memo(function PricingPage({
               step="0.5"
               value={budget}
               onChange={(e) => setBudget(parseFloat(e.target.value) || 5)}
-              className="w-16 bg-transparent text-right font-semibold text-[var(--tp-text-primary)] outline-none tabular-nums"
+              className="w-14 bg-transparent text-right font-semibold text-[var(--tp-text-primary)] outline-none tabular-nums"
             />
           </div>
 
@@ -121,7 +124,7 @@ export const PricingPage = memo(function PricingPage({
             onClick={addRule}
             className="h-9 px-3 rounded-xl border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[13px] font-medium text-[var(--tp-text-primary)] hover:bg-[var(--tp-surface-subtle)] flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> 新增
+            <Plus className="w-4 h-4 shrink-0" /> 新增
           </button>
 
           <button
@@ -129,7 +132,7 @@ export const PricingPage = memo(function PricingPage({
             onClick={() => void handleReset()}
             className="h-9 px-3 rounded-xl border border-[var(--tp-divider)] bg-[var(--tp-card-bg)] text-[13px] font-medium text-[var(--tp-text-secondary)] hover:text-[var(--tp-text-primary)] flex items-center gap-1.5 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> 恢复官方默认
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" /> 恢复官方默认
           </button>
 
           <button
@@ -137,10 +140,10 @@ export const PricingPage = memo(function PricingPage({
             disabled={saving}
             onClick={() => void handleSave()}
             style={{ backgroundColor: 'var(--tp-accent)' }}
-            className="h-9 px-4 rounded-xl text-white text-[13px] font-medium hover:brightness-105 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            className="h-9 w-[132px] px-3 rounded-xl text-white text-[13px] font-medium hover:brightness-105 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
-            <Save className="w-4 h-4" />
-            {savedNotice ? '已保存并重算' : '保存配置'}
+            <Save className="w-4 h-4 shrink-0" />
+            <span>{savedNotice ? '已保存并重算' : '保存配置'}</span>
           </button>
         </div>
       </div>

@@ -18,6 +18,10 @@ export function GetDashboardStats(arg1, arg2) {
   return window['go']['app']['Service']['GetDashboardStats'](arg1, arg2);
 }
 
+export function GetOtelStatus() {
+  return window['go']['app']['Service']['GetOtelStatus']();
+}
+
 export function GetRequestByID(arg1) {
   return window['go']['app']['Service']['GetRequestByID'](arg1);
 }
@@ -42,6 +46,10 @@ export function ResetDefaultPricing() {
   return window['go']['app']['Service']['ResetDefaultPricing']();
 }
 
+export function ResyncOtelAgentConfigs() {
+  return window['go']['app']['Service']['ResyncOtelAgentConfigs']();
+}
+
 export function SaveConfig(arg1) {
   return window['go']['app']['Service']['SaveConfig'](arg1);
 }
@@ -60,6 +68,10 @@ export function SetAutoStart(arg1) {
 
 export function SetCloseToTray(arg1) {
   return window['go']['app']['Service']['SetCloseToTray'](arg1);
+}
+
+export function SetOtelConfig(arg1, arg2) {
+  return window['go']['app']['Service']['SetOtelConfig'](arg1, arg2);
 }
 
 export function ToggleWatch(arg1) {

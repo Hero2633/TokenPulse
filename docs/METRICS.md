@@ -73,6 +73,7 @@ TokenPulse 默认配置与目录扫描器严格依据各工具的官方公开文
 | **缓存参考节省（USD）** | `CacheRead × (Pin - PcacheRead) / 1,000,000` | 与无缓存全额按新输入计费相比估算节省金额 |
 | **近 5 小时滚动净耗速率** | `NetTokensPerMin = Σ(InputTokens + OutputTokens + CacheWrite) / clamp(ElapsedMinutes, 1, 300)` | 单位 `tok/min`，剔除重复读取的 `CacheRead`，真实反映净消耗节奏；完整含缓存吞吐速率 `TokensPerMin` 于卡片悬浮提示中一并列明 |
 | **P95 响应耗时** | 将有效步长耗时升序排列后取第 `ceil(0.95 × N)` 项 | 仅在可用样本数 `N >= 5` 时计算，单位 `s` |
+| **首字耗时 / 耗时 / 速度（双层口径）** | • **精确层（OTel 侧车）**：内置仅监听 `127.0.0.1:43180` 的 OTLP/HTTP JSON 接收器，默认开启并自动同步官方配置至 Codex (`~/.codex/config.toml`) 与 Claude Code (`~/.claude/settings.json`)；提取 `ttft_ms` / `duration_ms` 并持久化于 `~/.tokenpulse/otel-metrics.jsonl`，读时融合覆盖对应记录（不带 `≈`）。若同时拥有精确 `TTFT` 与总耗时且解码时长 `(Duration - TTFT) >= 0.2s`，输出速度按纯解码速率 `OutputTokens / (Duration - TTFT)` 计算。<br>• **历史兜底层（本地日志估算）**：未命中 OTel 的历史记录按本地日志时间锚点近似估算耗时与速度（带 `≈`），无原生依据的首字耗时保持 `—`。 | 仅通过官方 OTel 开关采集本机回环遥测，默认关闭 Prompt 与工具正文上报，且遇到用户自定义远端 Collector 时自动跳过不覆盖。 |
 
 ---
 
